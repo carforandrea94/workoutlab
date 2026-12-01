@@ -772,8 +772,8 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         const titoli = (f: HTMLElement) => Array.from(f.querySelectorAll('ion-radio-group ion-item.scelta-opt, ion-list.carico-lettura ion-item.scelta-opt'))
           .map(v => [pulito(v.querySelector('.carico-titolo')), pulito(v.querySelector('.carico-kg')), pulito(v.querySelector('.carico-meta'))]);
 
-        // Il foglio e' un ion-modal attaccato al body: quello di un test prima non deve passare per il nostro.
-        beforeEach(() => { document.querySelectorAll('ion-modal').forEach(m => m.remove()); });
+        // Il foglio e' un ion-modal attaccato al body: quello di un test prima non passa per il nostro
+        // perche' test-support/pulizia-overlay.ts toglie gli overlay dopo ogni test.
         async function apriPer(c: any, vm: any, aggiorna: () => void) {
           c.foglioCarico = { vm, serie: vm.activeRow };
           c.foglioCaricoAperto = true;
@@ -855,7 +855,6 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       });
 
       it('dopo una pausa, una serie di oggi sopra l\'ultima volta toglie "Per ripartire" e lo sconto: oggi si e\' gia\' misurato', async () => {
-        document.querySelectorAll('ion-modal').forEach(m => m.remove());
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia, null, addDaysISO(todayLocalISO(), -9));
         expect(c.pausa).toBe(5);
         const vm = c.exercises[0];
