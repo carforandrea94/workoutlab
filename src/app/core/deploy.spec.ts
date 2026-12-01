@@ -36,6 +36,50 @@ describe('il deploy', () => {
     expect(w.indexOf('trap')).toBeLessThan(w.indexOf('printf \'%s\' "$SERVICE_ACCOUNT"'));
   });
 
+  /**
+   * Intestazioni su ogni risposta di Hosting. Mancano apposta, e non per
+   * dimenticanza:
+   * - Cross-Origin-Opener-Policy: l'accesso con Google apre un popup che deve
+   *   poter parlare con la pagina che l'ha aperto; con "same-origin" il popup
+   *   non puo' piu' restituire l'esito e l'accesso resta appeso.
+   * - X-Frame-Options / frame-ancestors: la pagina di accesso di Firebase
+   *   (/__/auth/iframe) viene incorporata da un altro dominio dell'app; un
+   *   divieto globale potrebbe bloccarla. Si aggiunge solo provandolo su un
+   *   canale di anteprima (vedi docs/sicurezza.md).
+   */
+  describe('intestazioni di sicurezza di Hosting', () => {
+    const intestazioni = () => {
+      const config = JSON.parse(testo('firebase.json'));
+      const regola = config.hosting.headers.find((h: any) => h.source === '**');
+      expect(regola, 'manca la regola per tutte le risposte').toBeTruthy();
+      return Object.fromEntries(regola.headers.map((h: any) => [h.key, h.value])) as Record<string, string>;
+    };
+
+    it('ogni risposta ha nosniff, un referrer ridotto e nessun permesso di camera, microfono o posizione', () => {
+      const h = intestazioni();
+      expect(h['X-Content-Type-Options']).toBe('nosniff');
+      expect(h['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+      for (const f of ['camera', 'microphone', 'geolocation']) expect(h['Permissions-Policy'], f).toContain(`${f}=()`);
+    });
+
+    it('niente che romperebbe l\'accesso con Google', () => {
+      const h = intestazioni();
+      expect(Object.keys(h)).not.toContain('Cross-Origin-Opener-Policy');
+      expect(Object.keys(h)).not.toContain('X-Frame-Options');
+      expect(Object.keys(h)).not.toContain('Content-Security-Policy');
+    });
+
+    it('l\'app non usa le funzioni che i permessi vietano', () => {
+      // Se un giorno l'app userasse la posizione o la camera, il divieto le spegnerebbe in silenzio.
+      const elenco = (fs.readdirSync('src', { recursive: true }) as string[])
+        .filter(f => (f.endsWith('.ts') || f.endsWith('.html')) && !f.endsWith('.spec.ts'));
+      for (const f of elenco) {
+        const t = testo(`src/${f}`);
+        expect(t, f).not.toMatch(/navigator\.geolocation|getUserMedia|mediaDevices|new PaymentRequest/);
+      }
+    });
+  });
+
   it('ogni raccolta dell\'utente ha la sua regola: senza, Firestore la chiude', () => {
     const auth = testo('src/app/core/services/auth.service.ts');
     const elenco = auth.match(/const SOTTORACCOLTE = \[([^\]]+)\]/);

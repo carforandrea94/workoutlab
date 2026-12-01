@@ -18,8 +18,15 @@
 // caricato da un altro file, vedi le spec), e una `const` di modulo verrebbe
 // ricreata a ogni rivalutazione — la spec scriverebbe in una mappa e il
 // servizio leggerebbe in un'altra.
-const globalScope = globalThis as unknown as { __mockDocs?: Map<string, any> };
+const globalScope = globalThis as unknown as { __mockDocs?: Map<string, any>; __mockContatori?: { getDocs: number; getDoc: number } };
 export const mockDocs: Map<string, any> = (globalScope.__mockDocs ??= new Map<string, any>());
+
+/**
+ * Quante volte la mock e' stata interrogata. Serve a chi deve provare che una
+ * lettura non si ripete: con le funzioni importate per nome, un vi.spyOn
+ * sull'oggetto della mock non arriva al servizio, che le ha gia' legate.
+ */
+export const contatori: { getDocs: number; getDoc: number } = (globalScope.__mockContatori ??= { getDocs: 0, getDoc: 0 });
 
 const merge = (id: string, data: any, mergeMode?: boolean) => {
   const existing = mockDocs.get(id) ?? {};
@@ -45,12 +52,14 @@ export const firestoreMock = {
   where: (campo: string, op: string, valore: unknown) => ({ campo, op, valore }),
 
   getDoc: async (ref: { id: string }) => {
+    contatori.getDoc++;
     const data = mockDocs.get(ref.id);
     return { exists: () => data !== undefined, data: () => data };
   },
   // `ref` c'e' anche nei risultati veri, ed e' quello che si passa a deleteDoc
   // per cancellare cio' che una lettura ha appena trovato.
   getDocs: async (q?: { vincoli?: { campo: string; op: string; valore: unknown }[] }) => {
+    contatori.getDocs++;
     const vincoli = q?.vincoli ?? [];
     const passa = (data: any) => vincoli.every(v =>
       v.op === '==' ? data?.[v.campo] === v.valore : true

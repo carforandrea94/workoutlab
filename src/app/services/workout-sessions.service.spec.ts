@@ -4,7 +4,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 // puo' vivere qui dentro (isolate: false condivide i moduli fra i file).
 vi.mock('firebase/firestore', async () => (await import('../../test-support/firestore-mock')).firestoreMock);
 
-import { mockDocs } from '../../test-support/firestore-mock';
+import { contatori, mockDocs } from '../../test-support/firestore-mock';
 
 import type { WorkoutSessionsService } from './workout-sessions.service';
 import type { WorkoutSession } from '../models/workout.model';
@@ -105,5 +105,92 @@ describe('WorkoutSessionsService.listAll', () => {
 
     expect(rows.length).toBe(1);
     expect(rows[0].session.exercises).toEqual([]);
+  });
+});
+
+/**
+ * Le tessere di Progressi chiedono tutte le sedute nello stesso momento. Ogni
+ * documento letto si paga: una lettura sola, condivisa, invece di una per tessera.
+ */
+describe('WorkoutSessionsService.listAll — una lettura per tutti quelli che la chiedono insieme', () => {
+  let service: WorkoutSessionsService;
+
+  const seduta = (dayId: string, date: string): WorkoutSession => ({
+    dayId, dayLabel: dayId, date,
+    exercises: [{ name: 'Squat', sets: [{ load: '100', reps: '8', done: true }] }]
+  });
+
+  beforeEach(async () => {
+    mockDocs.clear();
+    vi.resetModules();
+    const { WorkoutSessionsService } = await import('./workout-sessions.service');
+    service = new WorkoutSessionsService(
+      { db: {} } as any,
+      { currentUser: () => ({ uid: 'u1' }) } as any,
+      { run: (p: Promise<any>) => p } as any
+    );
+    contatori.getDocs = 0;
+  });
+
+  it('tre richieste insieme leggono la raccolta una volta sola, e tutte ricevono le sedute', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    mockDocs.set('d2_2026-09-02', seduta('d2', '2026-09-02'));
+    const [a, b, c] = await Promise.all([service.listAll(), service.listAll(), service.listAll()]);
+    expect(contatori.getDocs).toBe(1);
+    for (const r of [a, b, c]) expect(r.map(x => x.id)).toEqual(['d2_2026-09-02', 'd1_2026-09-01']);
+  });
+
+  it('a lettura finita la richiesta dopo rilegge: si vede quello che e\' cambiato', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    expect((await service.listAll()).length).toBe(1);
+    mockDocs.set('d2_2026-09-02', seduta('d2', '2026-09-02'));
+    expect((await service.listAll()).length).toBe(2);
+    expect(contatori.getDocs).toBe(2);
+  });
+
+  it('chi ordina il proprio elenco sul posto non cambia quello degli altri', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    mockDocs.set('d2_2026-09-02', seduta('d2', '2026-09-02'));
+    const [a, b] = await Promise.all([service.listAll(), service.listAll()]);
+    a.reverse();
+    expect(b.map(x => x.id)).toEqual(['d2_2026-09-02', 'd1_2026-09-01']);
+  });
+
+  it('una seduta salvata mentre una lettura e\' in corso: chi chiede dopo la vede', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    const prima = service.listAll();
+    const salvata = service.save(seduta('d2', '2026-09-02'));
+    const dopo = service.listAll();
+    await salvata;
+    // Dopo il salvataggio la lettura e' nuova, e include la seduta.
+    expect((await service.listAll()).map(x => x.id)).toContain('d2_2026-09-02');
+    await prima;
+    await dopo;
+  });
+
+  it('un\'eliminazione mentre una lettura e\' in corso: chi chiede dopo non eredita la lettura vecchia', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    mockDocs.set('d2_2026-09-02', seduta('d2', '2026-09-02'));
+    const prima = service.listAll();
+    const eliminata = service.delete('d1_2026-09-01');
+    const dopo = service.listAll();
+    await Promise.all([prima, eliminata]);
+    expect(contatori.getDocs).toBe(2);
+    expect((await dopo).map(x => x.id)).toEqual(['d2_2026-09-02']);
+  });
+
+  it('dopo un\'eliminazione la richiesta successiva rilegge', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    mockDocs.set('d2_2026-09-02', seduta('d2', '2026-09-02'));
+    await service.listAll();
+    await service.delete('d1_2026-09-01');
+    expect((await service.listAll()).map(x => x.id)).toEqual(['d2_2026-09-02']);
+  });
+
+  it('dopo uno spostamento la richiesta successiva rilegge', async () => {
+    mockDocs.set('d1_2026-09-01', seduta('d1', '2026-09-01'));
+    await service.listAll();
+    await service.moveSession(seduta('d1', '2026-09-01'), 'd1_2026-09-01', '2026-09-03');
+    expect((await service.listAll()).map(x => x.id)).toEqual(['d1_2026-09-03']);
   });
 });

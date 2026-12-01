@@ -144,6 +144,32 @@
       </p>
     </div>
 
+    <!-- Le statistiche d'uso (Google Analytics) chiedono il consenso: stanno
+         spente finche' non le accende chi usa l'app, e si sceglie per dispositivo,
+         perche' e' li' che Analytics mette il suo identificativo. -->
+    <p class="sectiontitle">Privacy</p>
+    <div class="infocard">
+      <div class="rows">
+        <div class="account-row">
+          <ion-toggle class="settingtoggle" labelPlacement="start" justify="space-between"
+            [checked]="fb.statistiche()" (ionChange)="impostaStatistiche($event.detail.checked)">
+            Statistiche d'uso anonime
+          </ion-toggle>
+        </div>
+        <button type="button" class="account-row heightrow" (click)="apriInformativa()">
+          <span class="account-row-label">Informativa sulla privacy</span>
+          <span class="heightrow-right">
+            <app-icona name="chevron-forward" [size]="13"></app-icona>
+          </span>
+        </button>
+      </div>
+      <p class="settings-hint">
+        Partono solo se le accendi tu: dicono quali schermate si aprono e da che tipo di
+        dispositivo, e non contengono quello che scrivi nell'app. Puoi cambiare idea quando vuoi:
+        spegnendole si cancellano i cookie e l'identificativo. La scelta è di questo dispositivo.
+      </p>
+    </div>
+
     <p class="sectiontitle">Il tuo account</p>
     <div class="infocard">
       <div class="account-row">

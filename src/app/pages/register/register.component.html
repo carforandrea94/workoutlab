@@ -90,13 +90,17 @@
           <ion-checkbox id="reg-privacy" labelPlacement="end" justify="start" alignment="start" name="privacyOk"
             [(ngModel)]="privacyOk" #privacyCtrl="ngModel" requiredTrue
             [attr.aria-invalid]="privacyCtrl.invalid && (privacyCtrl.touched || f.submitted) ? 'true' : null"
-            aria-describedby="reg-privacy-err">
-            Ho letto e accetto
-            <!-- In una scheda nuova: tornare indietro da qui svuoterebbe il
-                 modulo appena compilato. -->
-            <a (click)="$event.stopPropagation()" routerLink="/privacy" target="_blank" rel="noopener">l'informativa sulla privacy</a>.
+            aria-describedby="reg-privacy-link reg-privacy-err">
+            Ho letto e accetto l'informativa sulla privacy.
           </ion-checkbox>
         </div>
+        <!-- Il collegamento sta FUORI dalla casella: un link dentro un controllo
+             e' un controllo dentro un controllo, che i lettori di schermo non
+             sanno annunciare ne' attivare in modo affidabile. In una scheda
+             nuova: tornare indietro da qui svuoterebbe il modulo appena compilato. -->
+        <a id="reg-privacy-link" class="authlink" routerLink="/privacy" target="_blank" rel="noopener">
+          Leggi l'informativa (si apre in una nuova scheda)
+        </a>
         <p class="fielderr" id="reg-privacy-err" *ngIf="privacyCtrl.invalid && (privacyCtrl.touched || f.submitted)">
           Per iscriverti devi accettare l'informativa.
         </p>

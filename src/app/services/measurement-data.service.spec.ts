@@ -4,7 +4,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 // puo' vivere qui dentro (isolate: false condivide i moduli fra i file).
 vi.mock('firebase/firestore', async () => (await import('../../test-support/firestore-mock')).firestoreMock);
 
-import { mockDocs } from '../../test-support/firestore-mock';
+import { contatori, mockDocs } from '../../test-support/firestore-mock';
 
 import type { MeasurementDataService } from './measurement-data.service';
 
@@ -156,5 +156,57 @@ describe('ultimiValori', () => {
   it('un valore vuoto non conta come misurato', async () => {
     const r = await ultimi([voce('2026-10-14', { peso: '' }), voce('2026-10-03', { peso: '83' })]);
     expect(r.peso).toEqual({ value: '83', date: '2026-10-03' });
+  });
+});
+
+/**
+ * Progressi e Misure chiedono lo storico piu' volte nello stesso momento (la
+ * tessera della forma, il bilancio, "ultimi valori"): una lettura sola.
+ */
+describe('MeasurementDataService.loadHistory — una lettura per tutti quelli che la chiedono insieme', () => {
+  let service: MeasurementDataService;
+
+  beforeEach(async () => {
+    mockDocs.clear();
+    service = await makeService();
+    contatori.getDocs = 0;
+  });
+
+  it('piu\' richieste insieme, anche indirette, leggono lo storico una volta sola', async () => {
+    mockDocs.set('2026-07-01', { date: '2026-07-01', peso: '80' });
+    mockDocs.set('2026-07-05', { date: '2026-07-05', peso: '79' });
+    const [a, b, ultimi] = await Promise.all([service.loadHistory(), service.loadHistory(), service.getLastValues()]);
+    expect(contatori.getDocs).toBe(1);
+    expect(a.map(e => e.date)).toEqual(['2026-07-05', '2026-07-01']);
+    expect(b.map(e => e.date)).toEqual(['2026-07-05', '2026-07-01']);
+    expect(ultimi.peso).toBe('79');
+  });
+
+  it('dopo una misura salvata la richiesta successiva rilegge e la vede', async () => {
+    mockDocs.set('2026-07-01', { date: '2026-07-01', peso: '80' });
+    expect((await service.loadHistory()).length).toBe(1);
+    await service.saveCategoryToday('peso', { peso: '78' });
+    const dopo = await service.loadHistory();
+    expect(dopo.length).toBe(2);
+  });
+
+  it('una misura salvata mentre lo storico si sta leggendo: chi chiede dopo non eredita la lettura vecchia', async () => {
+    mockDocs.set('2026-07-01', { date: '2026-07-01', peso: '80' });
+    const prima = service.loadHistory();
+    const salvata = service.saveCategoryToday('peso', { peso: '78' });
+    const dopo = service.loadHistory();
+    await Promise.all([prima, salvata]);
+    expect(contatori.getDocs).toBe(2);
+    expect((await dopo).length).toBe(2);
+  });
+
+  it('dopo un\'eliminazione o uno spostamento la richiesta successiva rilegge', async () => {
+    mockDocs.set('2026-07-01', { date: '2026-07-01', peso: '80' });
+    mockDocs.set('2026-07-05', { date: '2026-07-05', peso: '79' });
+    await service.loadHistory();
+    await service.deleteEntry('2026-07-01');
+    expect((await service.loadHistory()).map(e => e.date)).toEqual(['2026-07-05']);
+    await service.moveCategoryEntry('peso', '2026-07-05', '2026-07-09', { peso: '79' });
+    expect((await service.loadHistory()).map(e => e.date)).toEqual(['2026-07-09']);
   });
 });

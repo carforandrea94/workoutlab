@@ -114,13 +114,29 @@ export class AppStateService {
     return doc(this.fb.db, 'users', uid, 'state', 'app');
   }
 
+  /**
+   * Chi arriva mentre la lettura e' in corso aspetta quella: all'avvio quattro
+   * servizi chiedono lo stato nello stesso istante, e prima erano quattro
+   * letture dello stesso documento.
+   */
+  private inVolo: Promise<AppState> | null = null;
+  /** Sale a ogni scrittura: una lettura partita prima non deve rimettere in cache dati che la scrittura ha gia' cambiato. */
+  private generazione = 0;
+
   load(): Promise<AppState> {
     if (this.cache) return Promise.resolve(this.cache);
-    return this.zoneFix.run((async () => {
+    if (this.inVolo) return this.inVolo;
+    const generazione = this.generazione;
+    const lettura: Promise<AppState> = this.zoneFix.run((async () => {
       const snap = await getDoc(this.ref());
-      this.cache = snap.exists() ? { ...emptyState(), ...(snap.data() as AppState) } : emptyState();
-      return this.cache;
-    })());
+      const stato: AppState = snap.exists() ? { ...emptyState(), ...(snap.data() as AppState) } : emptyState();
+      if (generazione === this.generazione) this.cache = stato;
+      return stato;
+    })()).finally(() => {
+      if (this.inVolo === lettura) this.inVolo = null;
+    });
+    this.inVolo = lettura;
+    return lettura;
   }
 
   private async ensureDoc(): Promise<void> {
@@ -142,6 +158,8 @@ export class AppStateService {
       try {
         await this.ensureDoc();
         await updateDoc(this.ref(), clean as any);
+        this.generazione++;
+        this.inVolo = null;
         this.cache = { ...(this.cache ?? emptyState()), ...clean };
       } catch (e) { this.reportWriteFailure('patch', e); }
     })());
@@ -172,5 +190,7 @@ export class AppStateService {
 
   invalidateCache(): void {
     this.cache = null;
+    this.inVolo = null;
+    this.generazione++;
   }
 }

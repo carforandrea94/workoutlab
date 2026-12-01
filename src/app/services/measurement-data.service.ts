@@ -13,6 +13,7 @@ import {
 } from '../models/measurement.model';
 import { ZoneFixService } from '../core/utils/zone.util';
 import { todayLocalISO } from '../core/utils/date.util';
+import { LetturaCondivisa } from '../core/utils/lettura-condivisa';
 
 /** L'ultimo valore di ogni campo, e il giorno in cui e' stato registrato. */
 export type UltimiValori = Partial<Record<MeasurementKey, { value: string; date: string }>>;
@@ -69,25 +70,28 @@ export class MeasurementDataService {
 
   /** Tutte le voci storiche, ordinate dalla piu' recente. */
   loadHistory(): Promise<MeasurementEntry[]> {
-    return this.zoneFix.run((async () => {
-      const snap = await getDocs(this.col());
-      return snap.docs
-        // I documenti scritti con lo schema precedente si leggono comunque:
-        // i siti che esistono in entrambi vengono riportati sui nomi nuovi.
-        .map(d => normalizeMeasurement(d.data()))
-        .sort((a, b) => b.date.localeCompare(a.date));
-    })());
+    return this.storia.esegui();
   }
 
+  /** Lo storico: chi lo chiede nello stesso momento ne condivide la lettura (vedi LetturaCondivisa). */
+  private readonly storia = new LetturaCondivisa(() => this.zoneFix.run((async () => {
+    const snap = await getDocs(this.col());
+    return snap.docs
+      // I documenti scritti con lo schema precedente si leggono comunque:
+      // i siti che esistono in entrambi vengono riportati sui nomi nuovi.
+      .map(d => normalizeMeasurement(d.data()))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  })()));
+
   deleteEntry(date: string): Promise<boolean> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.storia.scrivendo(async () => {
       try {
         await deleteDoc(doc(this.col(), date));
         return true;
       } catch {
         return false;
       }
-    })());
+    }));
   }
 
   /** Per ogni campo, l'ultimo valore registrato nello storico. */
@@ -124,7 +128,7 @@ export class MeasurementDataService {
 
   /** Unisce i campi di una categoria nella voce storico di oggi (la crea se non esiste). */
   saveCategoryToday(category: MeasureCategory, values: Record<string, string | null>): Promise<boolean> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.storia.scrivendo(async () => {
       try {
         const date = todayLocalISO();
         await setDoc(doc(this.col(), date), { date, ...values }, { merge: true });
@@ -132,7 +136,7 @@ export class MeasurementDataService {
       } catch {
         return false;
       }
-    })());
+    }));
   }
 
   /**
@@ -151,7 +155,7 @@ export class MeasurementDataService {
     newDate: string,
     values: Record<string, string | null>
   ): Promise<'ok' | 'collision' | 'error'> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.storia.scrivendo(async () => {
       try {
         if (oldDate === newDate) {
           await setDoc(doc(this.col(), newDate), { date: newDate, ...values }, { merge: true });
@@ -188,7 +192,7 @@ export class MeasurementDataService {
         console.error('Errore spostamento misurazione:', e);
         return 'error';
       }
-    })());
+    }));
   }
 
   /** I valori sono digitati/salvati con la virgola italiana (es. "109,5"): parseFloat da sola tronca al primo carattere non numerico e perde il decimale. */

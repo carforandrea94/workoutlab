@@ -15,6 +15,7 @@ import { AuthService } from '../core/services/auth.service';
 import { WorkoutSession, normalizeSession } from '../models/workout.model';
 import { ZoneFixService } from '../core/utils/zone.util';
 import { sanitizeForFirestore } from '../core/utils/sanitize.util';
+import { LetturaCondivisa } from '../core/utils/lettura-condivisa';
 
 /**
  * Storico allenamenti (users/{uid}/sessions/{id}), id = `${dayId}_${isoDate}`
@@ -24,6 +25,13 @@ import { sanitizeForFirestore } from '../core/utils/sanitize.util';
 @Injectable({ providedIn: 'root' })
 export class WorkoutSessionsService {
   constructor(private fb: FirebaseService, private auth: AuthService, private zoneFix: ZoneFixService) {}
+
+  /** "Tutte le sedute": chi le chiede nello stesso momento ne condivide la lettura (vedi LetturaCondivisa). */
+  private readonly tutte = new LetturaCondivisa(() => this.zoneFix.run((async () => {
+    const snap = await getDocs(this.col());
+    return this.normalizeRows(snap.docs)
+      .sort((a, b) => b.session.date.localeCompare(a.session.date));
+  })()));
 
   private col() {
     const uid = this.auth.currentUser()!.uid;
@@ -35,7 +43,7 @@ export class WorkoutSessionsService {
   }
 
   save(session: WorkoutSession): Promise<boolean> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.tutte.scrivendo(async () => {
       try {
         const id = this.sessionId(session.dayId, session.date);
         await setDoc(doc(this.col(), id), sanitizeForFirestore(session));
@@ -44,7 +52,7 @@ export class WorkoutSessionsService {
         console.error('Errore salvataggio sessione allenamento:', e);
         return false;
       }
-    })());
+    }));
   }
 
   get(id: string): Promise<WorkoutSession | null> {
@@ -55,7 +63,7 @@ export class WorkoutSessionsService {
   }
 
   delete(id: string): Promise<boolean> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.tutte.scrivendo(async () => {
       try {
         await deleteDoc(doc(this.col(), id));
         return true;
@@ -63,7 +71,7 @@ export class WorkoutSessionsService {
         console.error('Errore eliminazione sessione allenamento:', e);
         return false;
       }
-    })());
+    }));
   }
 
   /**
@@ -74,7 +82,7 @@ export class WorkoutSessionsService {
    * destinazione non abbia gia' una seduta salvata per lo stesso dayId.
    */
   moveSession(session: WorkoutSession, oldId: string, newDate: string): Promise<'ok' | 'collision' | 'error'> {
-    return this.zoneFix.run((async () => {
+    return this.zoneFix.run(this.tutte.scrivendo(async () => {
       try {
         const newId = this.sessionId(session.dayId, newDate);
         const data = sanitizeForFirestore({ ...session, date: newDate });
@@ -96,7 +104,7 @@ export class WorkoutSessionsService {
         console.error('Errore spostamento seduta:', e);
         return 'error';
       }
-    })());
+    }));
   }
 
   /** Scarta i documenti che non descrivono una seduta e ricostruisce gli altri:
@@ -112,11 +120,7 @@ export class WorkoutSessionsService {
 
   /** Tutte le sessioni salvate (storico completo), piu' recenti prima. */
   listAll(): Promise<{ id: string; session: WorkoutSession }[]> {
-    return this.zoneFix.run((async () => {
-      const snap = await getDocs(this.col());
-      return this.normalizeRows(snap.docs)
-        .sort((a, b) => b.session.date.localeCompare(a.session.date));
-    })());
+    return this.tutte.esegui();
   }
 
   /** Sessioni salvate per un giorno specifico (usato per gli insight di progressione). */

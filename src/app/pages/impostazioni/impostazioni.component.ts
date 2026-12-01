@@ -6,6 +6,7 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/services/auth.service';
+import { FirebaseService } from '../../core/services/firebase.service';
 import { Sex } from '../../core/models/user.model';
 import { ThemeService } from '../../services/theme.service';
 import { ToastService } from '../../services/toast.service';
@@ -156,6 +157,7 @@ export class ImpostazioniComponent implements OnInit {
     private sessionState: WorkoutSessionStateService,
     private appState: AppStateService,
     public segnale: SegnaleService,
+    public fb: FirebaseService,
     private router: Router
   ) {}
 
@@ -169,6 +171,19 @@ export class ImpostazioniComponent implements OnInit {
 
   ngOnInit(): void {
     this.caricaPercentuale();
+  }
+
+  // ---- Privacy ----
+
+  /** Acceso o spento per questo dispositivo: dal consenso dipende se Analytics parte. */
+  impostaStatistiche(acceso: boolean): void {
+    if (acceso === this.fb.statistiche()) return;
+    void this.fb.impostaStatistiche(acceso);
+  }
+
+  /** L'informativa e' una pagina fuori dalle tab: ci si arriva da qui, e da li' si torna indietro. */
+  apriInformativa(): void {
+    void this.router.navigateByUrl('/privacy');
   }
 
   // ---- La percentuale del massimale ----

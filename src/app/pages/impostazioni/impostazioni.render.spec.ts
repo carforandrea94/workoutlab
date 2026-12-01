@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { providerPagina } from '../../../test-support/pagina';
 import { ImpostazioniComponent } from './impostazioni.component';
 import { AuthService } from '../../core/services/auth.service';
+import { FirebaseService } from '../../core/services/firebase.service';
 import { ThemeService } from '../../services/theme.service';
 import { ToastService } from '../../services/toast.service';
 import { WorkoutSessionStateService } from '../../services/workout-session-state.service';
@@ -23,12 +24,17 @@ describe('Impostazioni — il segnale di fine recupero (disegno vero)', () => {
     localStorage.removeItem(PREFERENZE_SEGNALE_KEY);
   });
 
-  async function monta(opzioni: { vibra?: boolean } = {}) {
+  async function monta(opzioni: { vibra?: boolean; statistiche?: boolean } = {}) {
+    const fb = {
+      statistiche: signal(opzioni.statistiche ?? false),
+      impostaStatistiche: vi.fn(async (acceso: boolean) => { fb.statistiche.set(acceso); })
+    };
     if (opzioni.vibra) Object.defineProperty(navigator, 'vibrate', { value: vi.fn(() => true), configurable: true, writable: true });
     TestBed.configureTestingModule({
       imports: [ImpostazioniComponent],
       providers: [
         ...providerPagina(),
+        { provide: FirebaseService, useValue: fb },
         { provide: AuthService, useValue: { currentUser: signal({ email: 'a@b.it', name: 'Ada' }), usesPassword: () => true } },
         { provide: ThemeService, useValue: { mode: signal('dark'), preference: signal('dark'), setMode: vi.fn() } },
         { provide: ToastService, useValue: { error: vi.fn(), success: vi.fn() } },
@@ -49,7 +55,7 @@ describe('Impostazioni — il segnale di fine recupero (disegno vero)', () => {
       fixture.detectChanges();
       await fixture.whenStable();
     };
-    return { fixture, root, per, scegli };
+    return { fixture, root, per, scegli, fb };
   }
 
   it('la freccia di riserva torna alla pila da cui si e\' entrati: Progressi o Account', async () => {
@@ -125,6 +131,63 @@ describe('Impostazioni — il segnale di fine recupero (disegno vero)', () => {
   it('dice che vale per il dispositivo, non per l\'account', async () => {
     const { root } = await monta();
     expect(root.textContent).toContain('Vale per questo dispositivo');
+  });
+
+  /**
+   * Le statistiche d'uso (Google Analytics) chiedono il consenso: stanno spente
+   * finche' chi usa l'app non le accende, e la scelta e' del dispositivo.
+   */
+  describe('Privacy: le statistiche d\'uso', () => {
+    const testo = (e: Element | null) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+    it('l\'interruttore c\'e\' ed e\' spento di partenza', async () => {
+      const { per } = await monta();
+      const stat = per('Statistiche d\'uso anonime') as any;
+      expect(stat).toBeTruthy();
+      expect(stat.checked).toBe(false);
+    });
+
+    it('accenderlo avvia le statistiche, spegnerlo le ferma', async () => {
+      const { per, scegli, fb } = await monta();
+      await scegli(per('Statistiche d\'uso anonime')!, true);
+      expect(fb.impostaStatistiche).toHaveBeenLastCalledWith(true);
+      await scegli(per('Statistiche d\'uso anonime')!, false);
+      expect(fb.impostaStatistiche).toHaveBeenLastCalledWith(false);
+      expect(fb.impostaStatistiche).toHaveBeenCalledTimes(2);
+    });
+
+    it('un cambio che non cambia niente non le tocca', async () => {
+      const { per, scegli, fb } = await monta({ statistiche: true });
+      expect((per('Statistiche d\'uso anonime') as any).checked).toBe(true);
+      await scegli(per('Statistiche d\'uso anonime')!, true);
+      expect(fb.impostaStatistiche).not.toHaveBeenCalled();
+    });
+
+    it('dice che partono solo se si accendono e cosa succede spegnendole', async () => {
+      const { root } = await monta();
+      const t = testo(root);
+      expect(t).toContain('Partono solo se le accendi tu');
+      expect(t).toContain('spegnendole si cancellano i cookie e l\'identificativo');
+    });
+
+    it('c\'e\' la riga che apre l\'informativa, dentro l\'app', async () => {
+      const { root, fixture } = await monta();
+      const riga = Array.from(root.querySelectorAll<HTMLElement>('button.account-row'))
+        .find(b => testo(b).includes('Informativa sulla privacy'))!;
+      expect(riga).toBeTruthy();
+      const router = TestBed.inject(Router);
+      const vai = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+      riga.click();
+      fixture.detectChanges();
+      expect(vai).toHaveBeenCalledWith('/privacy');
+    });
+
+    it('sta sopra "Il tuo account": la privacy non si cerca in fondo', async () => {
+      const { root } = await monta();
+      const titoli = Array.from(root.querySelectorAll('.sectiontitle')).map(testo);
+      expect(titoli.indexOf('Privacy')).toBeGreaterThan(-1);
+      expect(titoli.indexOf('Privacy')).toBeLessThan(titoli.indexOf('Il tuo account'));
+    });
   });
 
   /**

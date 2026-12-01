@@ -19,7 +19,8 @@ import {
   setDoc,
   deleteDoc,
   collection,
-  getDocs
+  getDocs,
+  writeBatch
 } from 'firebase/firestore';
 import { FirebaseService } from './firebase.service';
 import { UserProfile, Sex } from '../models/user.model';
@@ -48,6 +49,13 @@ export const PROFILE_MISSING = 'app/profile-missing';
  * promemoria (con i telefoni iscritti).
  */
 const SOTTORACCOLTE = ['sessions', 'runs', 'measurements', 'state', 'protocols', 'promemoria', 'giorniDieta'] as const;
+
+/**
+ * Quanti documenti si cancellano in una scrittura sola. Firestore ne accetta
+ * 500 per lotto: un archivio di anni di sedute li supera, e cancellarli uno
+ * per uno, tutti insieme, apriva migliaia di richieste nello stesso istante.
+ */
+const DOCUMENTI_PER_LOTTO = 400;
 
 /**
  * L'accettazione dell'informativa, come finisce sul profilo.
@@ -213,7 +221,13 @@ export class AuthService {
   private async wipeUserData(uid: string): Promise<void> {
     for (const nome of SOTTORACCOLTE) {
       const snap = await getDocs(collection(this.fb.db, 'users', uid, nome));
-      await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+      // A lotti, uno dopo l'altro: se uno fallisce si ferma, e i rimasti si
+      // cancellano riprovando (la chiusura riparte dalle raccolte).
+      for (let i = 0; i < snap.docs.length; i += DOCUMENTI_PER_LOTTO) {
+        const lotto = writeBatch(this.fb.db);
+        for (const d of snap.docs.slice(i, i + DOCUMENTI_PER_LOTTO)) lotto.delete(d.ref);
+        await lotto.commit();
+      }
     }
     await deleteDoc(doc(this.fb.db, 'users', uid));
   }

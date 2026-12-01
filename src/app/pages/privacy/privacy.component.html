@@ -40,9 +40,12 @@
         messaggi a quel telefono. Con loro, i nomi dei giorni della scheda, quelli già fatti
         nella settimana e la data dell'ultima seduta: servono a dirti quale seduta tocca e a
         non scriverti se ti sei già allenato.</li>
-      <li><b>Statistiche d'uso anonime</b>, raccolte da Google Analytics per Firebase:
-        quali schermate vengono aperte e da che tipo di dispositivo. Non contengono
-        quello che scrivi nell'app.</li>
+      <li><b>Statistiche d'uso, solo se le accendi tu</b> (Impostazioni &rsaquo; Privacy),
+        raccolte da Google Analytics per Firebase: quali schermate vengono aperte e da che
+        tipo di dispositivo. Non contengono quello che scrivi nell'app e non sono collegate
+        al tuo profilo. Sono spente finché non le accendi: quando sono accese, Google salva
+        su questo dispositivo un identificativo e dei cookie, che spegnendole vengono
+        cancellati.</li>
     </ul>
     <p>
       L'app non chiede mai la tua posizione, non accede alla rubrica e non manda
@@ -63,7 +66,9 @@
       acconsenti a che l'app li tratti per questo scopo.
     </p>
     <p>
-      Le statistiche d'uso servono solo a capire cosa viene usato e cosa no.
+      Le statistiche d'uso, se le accendi, si basano sul tuo consenso (art. 6.1.a GDPR):
+      servono solo a capire cosa viene usato e cosa no. Puoi ritirarlo quando vuoi da
+      Impostazioni &rsaquo; Privacy, senza conseguenze sul resto dell'app.
     </p>
 
     <h2>Chi li vede</h2>
@@ -82,9 +87,9 @@
     <h2>Dove stanno</h2>
     <p>
       Il database (Firestore) è configurato nella regione europea <b>eur3</b>, quindi i
-      tuoi dati restano nell'Unione Europea. Le credenziali di accesso e le statistiche
-      d'uso sono gestite da Google, che può trattarle anche fuori dall'Unione sulla base
-      delle clausole contrattuali standard approvate dalla Commissione Europea.
+      tuoi dati restano nell'Unione Europea. Le credenziali di accesso e, se le accendi, le
+      statistiche d'uso sono gestite da Google, che può trattarle anche fuori dall'Unione
+      sulla base delle clausole contrattuali standard approvate dalla Commissione Europea.
     </p>
 
     <h2>Per quanto tempo</h2>
@@ -95,13 +100,9 @@
 
     <h2>Come cancellarli</h2>
     <p>
-      Da <b>Account &rsaquo; Impostazioni &rsaquo; Chiudere l'account</b>: cancella tutto
-      quello appena elencato.
-    </p>
-    <p>
-      Le credenziali di accesso su Firebase Authentication (email e password) restano
-      finché non vengono rimosse dal titolare: scrivi a
-      <mark>[INDIRIZZO EMAIL DI CONTATTO]</mark> e verranno cancellate.
+      Da <b>Account &rsaquo; Impostazioni &rsaquo; Elimina account</b>: cancella tutto
+      quello appena elencato e, per ultimo, anche l'accesso (l'email e la password, o
+      l'account Google collegato all'app). Non si annulla.
     </p>
 
     <h2>I tuoi diritti</h2>
@@ -121,7 +122,8 @@
     </p>
 
     <p style="margin-top:24px">
-      <a class="torna" routerLink="/login" routerDirection="root">Torna all'accesso</a>
+      <a *ngIf="!loggato" class="torna" routerLink="/login" routerDirection="root">Torna all'accesso</a>
+      <button *ngIf="loggato" type="button" class="torna" (click)="indietro()">Indietro</button>
     </p>
   </div>
 </ion-content>

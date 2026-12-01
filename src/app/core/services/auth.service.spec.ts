@@ -186,6 +186,36 @@ describe("AuthService — iscrizioni che si rompono a meta'", () => {
       await expect(service.deleteAccount('giusta')).rejects.toThrow(/Sessione scaduta/);
     });
 
+    it('un archivio grande si cancella a lotti da 400, uno dopo l\'altro, non con mille richieste insieme', async () => {
+      await entra();
+      for (let i = 0; i < 1000; i++) mockDocs.set(`seduta-${i}`, { dayId: 'day1' });
+      const firestore: any = await import('firebase/firestore');
+      const originale = firestore.writeBatch;
+      const lotti: number[] = [];
+      const singole = vi.spyOn(firestore, 'deleteDoc');
+      const spia = vi.spyOn(firestore, 'writeBatch').mockImplementation((db: any) => {
+        const b = originale(db);
+        let n = 0;
+        const elimina = b.delete.bind(b);
+        b.delete = (ref: any) => { n++; elimina(ref); };
+        const conferma = b.commit.bind(b);
+        b.commit = async () => { lotti.push(n); await conferma(); };
+        return b;
+      });
+      try {
+        await service.deleteAccount('giusta');
+      } finally {
+        spia.mockRestore();
+      }
+      expect(mockDocs.size).toBe(0);
+      expect(Math.max(...lotti)).toBeLessThanOrEqual(400);
+      expect(lotti.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(1001);
+      expect(lotti.length).toBeGreaterThanOrEqual(3);
+      // Le cancellazioni documento per documento restano solo per il profilo.
+      expect(singole.mock.calls.length).toBe(1);
+      singole.mockRestore();
+    });
+
     it('svuota anche i promemoria, coi telefoni iscritti, e lo storico della dieta', async () => {
       await entra();
       const firestore: any = await import('firebase/firestore');
