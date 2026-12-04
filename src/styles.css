@@ -1597,7 +1597,7 @@ ion-footer.barra-azione ion-button.setdone.salva-btn.fatto{--background:var(--gl
 /* Allineato all'elenco che introduce: centrato restava staccato dal testo e dalle opzioni. */
 .scelta-sheet .sheet-title{margin-bottom:4px;text-align:left;}
 .scelta-hint{margin:0 0 10px;font-size:var(--text-sm);line-height:1.45;color:var(--label-3);}
-.scelta-sheet ion-item.scelta-opt{--background:transparent;--padding-start:0;--inner-padding-end:0;--min-height:52px;--border-color:var(--separator);--color:var(--label);}
+.scelta-sheet ion-item.scelta-opt,.scelta-sheet ion-item.rip-peso{--background:transparent;--padding-start:0;--inner-padding-end:0;--min-height:52px;--border-color:var(--separator);--color:var(--label);}
 .scelta-sheet ion-radio.scelta-radio{width:100%;--color:var(--label-3);--color-checked:var(--accent);}
 .scelta-sheet ion-radio.scelta-radio::part(label){flex:1;min-width:0;margin-inline-end:12px;}
 .scelta-voce{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;}
@@ -1824,6 +1824,12 @@ button.setcard-fonte:disabled{color:var(--label-3);cursor:default;}
 /* Il peso e, sotto, dov'e' sul massimale: la percentuale e le ripetizioni che ne escono. */
 .carico-num{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0;}
 .carico-meta{font-variant-numeric:tabular-nums;font-size:var(--text-xs);color:var(--label-3);white-space:nowrap;}
+/* Nella tabella "peso di lavoro" la riga ha tre pezzi (nome, peso, spunta): con space-between il peso finirebbe al centro. Lo si spinge a destra, accanto alla spunta. */
+.rip-peso .carico-num{margin-inline-start:auto;}
+/* Il peso allineato a destra con quello delle fonti qui sopra, dove la spunta del radio prende un po' meno spazio. */
+.rip-peso .carico-voce{gap:9px;}
+/* La spunta sulla riga della tabella "peso di lavoro": largo quanto l'icona anche quando non c'e', cosi' i chili restano in colonna. */
+.rip-spunta{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:18px;height:18px;color:var(--accent);}
 /* La scala dei pesi: una riga dall'80 al 100%, un punto per peso. I punti stanno a 3:1 dalla card e hanno
    l'anello del colore della card, come i punti dei grafici; l'etichetta e' nel colore del testo, non del punto. */
 .scala-carichi{margin:14px 0 4px;}
@@ -1864,7 +1870,7 @@ button.setcard-fonte:disabled{color:var(--label-3);cursor:default;}
 .storia-massimale .pallino{fill:var(--accent);stroke:var(--surface-raise);stroke-width:2;}
 .storia-massimale .pallino.scelto{stroke-width:2.5;}
 /* Prima dell'avvio le stesse righe, senza radio: si leggono e basta. */
-ion-list.carico-lettura{margin:0;padding:0;background:transparent;}
+ion-list.carico-lettura,ion-list.rip-pesi{margin:0;padding:0;background:transparent;}
 .scelta-hint.carico-dopo{margin:10px 0 0;}
 
 /* Pillola della sessione in corso, fuori dalla pagina del suo giorno. Sta

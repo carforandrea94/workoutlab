@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rmTable } from './load-estimate.util';
-import { DatiCarico, azioneInBasso, fonteDelCarico, opzioneScelta, opzioniCarico } from './carico-serie.util';
+import { DatiCarico, RIPETIZIONI_DEL_FOGLIO, azioneInBasso, fonteDelCarico, opzioneScelta, opzioniCarico, pesiPerRipetizioni } from './carico-serie.util';
 
 /**
  * Le fonti di un peso per una serie: l'ultima volta, la stima dal massimale per
@@ -387,5 +387,95 @@ describe('opzioniCarico — percentuale e ripetizioni attese', () => {
     it('senza un\'ultima volta dice cos\'e\'', () => {
       expect(programma({ ultima: null })).toBe('La percentuale scelta per tutto il programma');
     });
+  });
+});
+
+/**
+ * Che peso usare per restare alla percentuale di lavoro a 6, 8, 10, 12 e 15
+ * ripetizioni. Gli esempi sono quelli dello screenshot di Alzate laterali:
+ * massimale 29 kg, 85% impostato, il piano chiede 12 ripetizioni.
+ */
+describe('pesiPerRipetizioni', () => {
+  const alzate = (extra: Partial<DatiCarico> = {}) => dati({
+    rmRows: rmTable(29), programma: { percent: 85, load: 24.5, reps: 7 }, ripetizioni: 12, previste: 12, ...extra
+  });
+
+  it('le ripetizioni sono 6, 8, 10, 12 e 15', () => {
+    expect([...RIPETIZIONI_DEL_FOGLIO]).toEqual([6, 8, 10, 12, 15]);
+    expect(pesiPerRipetizioni(alzate())!.righe.map(r => r.reps)).toEqual([6, 8, 10, 12, 15]);
+  });
+
+  it('all\'85% di 29 kg: 21, 20, 18,5, 17 e 15 chili', () => {
+    expect(pesiPerRipetizioni(alzate())!.righe.map(r => r.kg)).toEqual([21, 20, 18.5, 17, 15]);
+  });
+
+  it('ogni riga dice anche quanto e\' sul massimale: 72%, 69%, 64%, 59%, 52%', () => {
+    expect(pesiPerRipetizioni(alzate())!.righe.map(r => r.percento)).toEqual([72, 69, 64, 59, 52]);
+  });
+
+  it('dice la percentuale a cui si resta, e nessuna correzione se non ce n\'e\'', () => {
+    const t = pesiPerRipetizioni(alzate())!;
+    expect(t.percent).toBe(85);
+    expect(t.correzione).toBeNull();
+  });
+
+  it('segna le ripetizioni che il piano chiede oggi, e solo quelle', () => {
+    expect(pesiPerRipetizioni(alzate({ previste: 12 }))!.righe.map(r => r.oggi)).toEqual([false, false, false, true, false]);
+    expect(pesiPerRipetizioni(alzate({ previste: 10 }))!.righe.map(r => r.oggi)).toEqual([false, false, true, false, false]);
+  });
+
+  it('se il piano chiede un numero che non e\' nell\'elenco (9) nessuna riga e\' segnata', () => {
+    expect(pesiPerRipetizioni(alzate({ previste: 9 }))!.righe.some(r => r.oggi)).toBe(false);
+    expect(pesiPerRipetizioni(alzate({ previste: null }))!.righe.some(r => r.oggi)).toBe(false);
+  });
+
+  it('segue la percentuale impostata: al 75% i pesi scendono', () => {
+    const t = pesiPerRipetizioni(alzate({ programma: { percent: 75, load: 21.5, reps: 10 } }))!;
+    expect(t.percent).toBe(75);
+    expect(t.righe.map(r => r.kg)).toEqual([18.5, 17.5, 16.5, 15, 13.5]);
+  });
+
+  it('i pesi non crescono con le ripetizioni', () => {
+    const kg = pesiPerRipetizioni(alzate())!.righe.map(r => r.kg);
+    for (let i = 1; i < kg.length; i++) expect(kg[i]).toBeLessThan(kg[i - 1]);
+  });
+
+  it('con lo sconto per l\'ordine i pesi scendono e lo dice, come le altre stime', () => {
+    const t = pesiPerRipetizioni(alzate({ fatica: { percento: 5, motivo: 'Due esercizi di petto prima' } }))!;
+    expect(t.correzione).toBe('−5% per l\'ordine');
+    expect(t.righe.map(r => r.kg)).toEqual([20, 19, 17.5, 16, 14.5]);
+    // Lo stesso sconto della riga "Dal programma".
+    const programma = opzioniCarico(alzate({ fatica: { percento: 5, motivo: 'x' } })).find(o => o.chiave === 'programma')!;
+    expect(programma.kg).toBe(23.5);
+  });
+
+  it('con lo sconto per la ripresa dopo una pausa', () => {
+    expect(pesiPerRipetizioni(alzate({ pausa: 10 }))!.correzione).toBe('−10% per ripartire');
+  });
+
+  it('i due sconti si sommano, fino al tetto', () => {
+    const t = pesiPerRipetizioni(alzate({ fatica: { percento: 5, motivo: 'x' }, pausa: 10 }))!;
+    expect(t.correzione).toBe('−15% per ordine e ripresa');
+    const tetto = pesiPerRipetizioni(alzate({ fatica: { percento: 20, motivo: 'x' }, pausa: 20 }))!;
+    expect(tetto.correzione).toMatch(/^−\d+% per ordine e ripresa$/);
+    expect(parseInt(tetto.correzione!.slice(1), 10)).toBeLessThan(40);
+  });
+
+  it('senza massimale non c\'e\' niente da dire', () => {
+    expect(pesiPerRipetizioni(alzate({ rmRows: null }))).toBeNull();
+    expect(pesiPerRipetizioni(alzate({ rmRows: [] }))).toBeNull();
+  });
+
+  it('senza una percentuale scelta (spenta in Impostazioni) non c\'e\' niente da dire', () => {
+    expect(pesiPerRipetizioni(alzate({ programma: null }))).toBeNull();
+  });
+
+  it('su un cluster vale per il primo blocco e non per i successivi, dove il peso e\' quello del primo', () => {
+    expect(pesiPerRipetizioni(alzate({ blocco: 1, primoBlocco: null }))).not.toBeNull();
+    expect(pesiPerRipetizioni(alzate({ blocco: 2, primoBlocco: 8 }))).toBeNull();
+  });
+
+  it('non cambia le fonti che c\'erano: l\'elenco delle opzioni resta lo stesso', () => {
+    expect(opzioniCarico(alzate()).map(o => o.chiave)).toEqual(['ultima', 'rm', 'programma']);
   });
 });

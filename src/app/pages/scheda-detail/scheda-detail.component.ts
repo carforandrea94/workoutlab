@@ -27,7 +27,8 @@ import {
   esercizioFatto, caricoMassimo
 } from '../../core/utils/load-estimate.util';
 import {
-  AzioneInBasso, OpzioneCarico, UltimaVolta, azioneInBasso, fonteDelCarico, opzioneScelta, opzioniCarico
+  AzioneInBasso, DatiCarico, OpzioneCarico, PesiPerRipetizioni, UltimaVolta, azioneInBasso, fonteDelCarico, opzioneScelta, opzioniCarico,
+  pesiPerRipetizioni
 } from '../../core/utils/carico-serie.util';
 import { ToastService } from '../../services/toast.service';
 import { serieDiRiscaldamento } from '../../core/utils/riscaldamento.util';
@@ -1649,13 +1650,23 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
    * c'e' un blocco da caricare.
    */
   opzioniCarico(vm: ExerciseVM, serie: number): OpzioneCarico[] {
+    const dati = this.datiCarico(vm, serie);
+    return dati ? opzioniCarico(dati) : [];
+  }
+
+  /**
+   * Quello da cui si ricavano i pesi di una serie, per le fonti e per la
+   * tabella dei pesi a ripetizioni diverse. null nello storico e dove non c'e'
+   * un blocco da caricare.
+   */
+  private datiCarico(vm: ExerciseVM, serie: number): DatiCarico | null {
     const row = vm.rows[serie];
-    if (!row || this.isStorico) return [];
+    if (!row || this.isStorico) return null;
     if (vm.cluster) {
       const k = this.blockIndex(row);
       const b = k === -1 ? null : (row.blocks ?? [])[k];
-      if (!b) return [];
-      return opzioniCarico({
+      if (!b) return null;
+      return {
         serie,
         blocco: k + 1,
         ultima: vm.ultima ? {
@@ -1667,9 +1678,9 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
         previste: numeroSevero(b.ripPlaceholder),
         soglia: this.rmSoftOver,
         ...this.baseDelFoglio(vm)
-      });
+      };
     }
-    return opzioniCarico({
+    return {
       serie,
       ultima: vm.ultima,
       ripetizioni: this.numero(row.reps) ?? this.numero(row.ripPlaceholder),
@@ -1679,7 +1690,7 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
       // ha ripetizioni da raggiungere.
       piu: vm.passo === 'piu' && !row.extra,
       ...this.baseDelFoglio(vm)
-    });
+    };
   }
 
   /**
@@ -1718,6 +1729,16 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
   opzioniDelFoglio(f: FoglioCarico): OpzioneCarico[] {
     if (f.serie === null) return [];
     return [...this.opzioniCarico(f.vm, f.serie)].sort((a, b) => b.kg - a.kg);
+  }
+
+  /**
+   * Che peso usare, a 6, 8, 10, 12 e 15 ripetizioni, per restare alla percentuale di lavoro impostata
+   * (vedi pesiPerRipetizioni). Nulla senza massimale, senza percentuale scelta e nello storico.
+   */
+  pesiDelFoglio(f: FoglioCarico): PesiPerRipetizioni | null {
+    if (f.serie === null) return null;
+    const dati = this.datiCarico(f.vm, f.serie);
+    return dati ? pesiPerRipetizioni(dati) : null;
   }
 
   /** I pesi del foglio per la scala: solo quelli che hanno una percentuale, col peso nella ruota segnato. */
@@ -1799,11 +1820,20 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** L'opzione col peso che c'e' nella ruota; nessuna se l'hai girata tu. */
   sceltaCarico(f: FoglioCarico): string {
+    return opzioneScelta(this.opzioniDelFoglio(f), this.kgNellaRuota(f))?.chiave ?? '';
+  }
+
+  /** Il peso che c'e' nella ruota per la serie del foglio; su un cluster, quello del blocco in corso. */
+  private kgNellaRuota(f: FoglioCarico): number | null {
     const row = f.serie === null ? undefined : f.vm.rows[f.serie];
-    // Su un cluster il peso nella ruota e' quello del blocco in corso.
     const dove = row && f.vm.cluster ? this.block(row) : row;
-    const kg = dove ? this.numero(dove.load) ?? this.numero(dove.loadPlaceholder) : null;
-    return opzioneScelta(this.opzioniDelFoglio(f), kg)?.chiave ?? '';
+    return dove ? this.numero(dove.load) ?? this.numero(dove.loadPlaceholder) : null;
+  }
+
+  /** Nella ruota c'e' proprio questo peso: nella tabella dei pesi per ripetizioni, la riga si segna. */
+  pesoInRuota(f: FoglioCarico, kg: number): boolean {
+    const nella = this.kgNellaRuota(f);
+    return nella !== null && Math.abs(nella - kg) < 0.01;
   }
 
   /** Su un cluster, il blocco di cui parla il foglio (da 1); null altrove. */
@@ -1822,9 +1852,23 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   scegliCarico(f: FoglioCarico, chiave: string, evento?: Event): void {
     const o = this.opzioniDelFoglio(f).find(x => x.chiave === chiave);
-    if (!o || f.serie === null) return;
-    if (f.vm.cluster) this.caricaBlocchi(f.vm, f.serie, o.kg);
-    else this.setLoad(f.vm, f.serie, o.kg);
+    if (!o) return;
+    this.mettiPeso(f, o.kg, evento);
+  }
+
+  /**
+   * Un peso della tabella "per restare alla percentuale" nella ruota, come una
+   * fonte. Prima dell'avvio la ruota non c'e': la tabella si legge e basta.
+   */
+  scegliPesoPerRipetizioni(f: FoglioCarico, kg: number, evento?: Event): void {
+    if (this.setsLocked) return;
+    this.mettiPeso(f, kg, evento);
+  }
+
+  private mettiPeso(f: FoglioCarico, kg: number, evento?: Event): void {
+    if (f.serie === null) return;
+    if (f.vm.cluster) this.caricaBlocchi(f.vm, f.serie, kg);
+    else this.setLoad(f.vm, f.serie, kg);
     if (!(typeof KeyboardEvent !== 'undefined' && evento instanceof KeyboardEvent)) this.foglioCaricoAperto = false;
     this.cdr.detectChanges();
   }

@@ -852,6 +852,133 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
           expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 20 × 12 di oggi');
           expect(titoli(f).map(r => r[0])).toEqual(['Dal programma, 85%', 'Per 12 ripetizioni']);
         });
+
+        /**
+         * Che peso usare per restare alla percentuale di lavoro (85%) a 6, 8, 10, 12 e 15 ripetizioni: l'85% del peso
+         * con cui si fanno al massimo quelle ripetizioni. Con il massimale di oggi, 29 kg, sono i numeri dello
+         * screenshot: 21, 20, 18,5, 17 e 15.
+         */
+        describe('il peso di lavoro a ripetizioni diverse', () => {
+          const righe = (f: HTMLElement) => Array.from(f.querySelectorAll('ion-list.rip-pesi ion-item.rip-peso'));
+          const lette = (f: HTMLElement) => righe(f).map(r => [
+            pulito(r.querySelector('.carico-titolo')), pulito(r.querySelector('.carico-kg')), pulito(r.querySelector('.carico-meta'))
+          ]);
+          const titoloSezione = (f: HTMLElement) =>
+            pulito(Array.from(f.querySelectorAll('.scelta-gruppo')).find(e => pulito(e).startsWith('Peso di lavoro')));
+
+          it('con 20 x 12 oggi (massimale 29) dice 21, 20, 18,5, 17 e 15 chili, con la percentuale del massimale', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            const f = await apriPer(c, vm, aggiorna);
+            expect(titoloSezione(f)).toBe('Peso di lavoro · 85%');
+            expect(lette(f)).toEqual([
+              ['6 ripetizioni', '21 kg', '72% del massimale'],
+              ['8 ripetizioni', '20 kg', '69% del massimale'],
+              ['10 ripetizioni', '18,5 kg', '64% del massimale'],
+              ['12 ripetizioni', '17 kg', '59% del massimale'],
+              ['15 ripetizioni', '15 kg', '52% del massimale']
+            ]);
+          });
+
+          it('prima di oggi parte dal 17,5 dell\'ultima volta: 13, 12, 11, 10,5 e 9 chili', async () => {
+            const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
+            const f = await apri(tutti('.exslide')[2], aggiorna);
+            expect(lette(f).map(r => r[1])).toEqual(['13 kg', '12 kg', '11 kg', '10,5 kg', '9 kg']);
+          });
+
+          it('il peso cala al crescere delle ripetizioni, e la riga del programma resta una sola', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            const f = await apriPer(c, vm, aggiorna);
+            const kg = righe(f).map(r => parseFloat(pulito(r.querySelector('.carico-kg')).replace(',', '.')));
+            for (let i = 1; i < kg.length; i++) expect(kg[i]).toBeLessThan(kg[i - 1]);
+            expect(titoli(f).filter(r => r[0].startsWith('Dal programma')).length).toBe(1);
+          });
+
+          it('segna una riga sola: le ripetizioni che il piano chiede oggi', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            const f = await apriPer(c, vm, aggiorna);
+            const segnate = righe(f).filter(r => pulito(r.querySelector('.carico-dettaglio')) === 'Quelle previste oggi');
+            expect(segnate.length).toBe(1);
+            // Il piano della prova chiede 10 ripetizioni per serie.
+            expect(pulito(segnate[0].querySelector('.carico-titolo'))).toBe('10 ripetizioni');
+          });
+
+          it('senza la percentuale impostata la sezione non c\'e\'', async () => {
+            const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, null);
+            const f = await apri(tutti('.exslide')[2], aggiorna);
+            expect(righe(f).length).toBe(0);
+            expect(titoloSezione(f)).toBe('');
+          });
+
+          it('senza massimale (nessuna seduta salvata) la sezione non c\'e\'', async () => {
+            const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, [], 85);
+            const f = await apri(tutti('.exslide')[2], aggiorna);
+            expect(righe(f).length).toBe(0);
+          });
+
+          it('toccare una riga mette quel peso nella ruota della serie e chiude il foglio', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            const f = await apriPer(c, vm, aggiorna);
+            const dodici = righe(f)[3] as HTMLElement;
+            expect(pulito(dodici.querySelector('.carico-titolo'))).toBe('12 ripetizioni');
+            dodici.click();
+            aggiorna();
+            expect(parseFloat(String(vm.rows[1].load).replace(',', '.'))).toBe(17);
+            expect(c.foglioCaricoAperto).toBe(false);
+          });
+
+          it('la riga col peso che c\'e\' nella ruota ha la spunta, le altre no', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            let f = await apriPer(c, vm, aggiorna);
+            const spunte = (x: HTMLElement) => righe(x).map(r => !!r.querySelector('.rip-spunta [role="img"]'));
+            expect(spunte(f)).toEqual([false, false, false, false, false]);
+            (righe(f)[2] as HTMLElement).click();
+            aggiorna();
+            c.caricoChiuso();
+            c.foglioCarico = { vm, serie: vm.activeRow };
+            c.foglioCaricoAperto = true;
+            aggiorna();
+            f = foglio()!;
+            expect(spunte(f)).toEqual([false, false, true, false, false]);
+          });
+
+          it('prima dell\'avvio si legge e basta: nessuna riga e\' un tasto, nessuna ha la spunta e toccarla non cambia la ruota', async () => {
+            const { c, tutti, aggiorna } = await monta('slider', false, false, undefined, undefined, alzate, 85);
+            const vm = c.exercises[2];
+            const prima = vm.rows[0].load;
+            const f = await apri(tutti('.exslide')[2], aggiorna);
+            expect(righe(f).length).toBe(5);
+            expect(righe(f).every(r => !(r as any).button)).toBe(true);
+            expect(f.querySelector('ion-list.rip-pesi .rip-spunta')).toBeNull();
+            (righe(f)[0] as HTMLElement).click();
+            aggiorna();
+            expect(vm.rows[0].load).toBe(prima);
+            // E il foglio resta aperto: toccare una riga che non fa niente non lo chiude.
+            expect(c.foglioCaricoAperto).toBe(true);
+          });
+
+          it('se i pesi scendono per l\'ordine degli esercizi anche questi scendono, e il titolo lo dice', async () => {
+            const allora = [{ id: 's1', session: { date: '2026-10-03', exercises: [
+              { name: 'Croci', sets: [{ load: '20', reps: '10', done: true }] },
+              { name: 'Panca piana', sets: [{ load: '80', reps: '6', done: true }] }
+            ] } }];
+            const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, allora, 85);
+            const f = await apri(tutti('.exslide')[1], aggiorna);
+            expect(titoloSezione(f)).toMatch(/^Peso di lavoro · 85%, −\d+% per l'ordine$/);
+          });
+
+          it('sul foglio di una serie che non c\'e\' piu\' (esercizio finito) non c\'e\' la sezione', async () => {
+            const { c, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
+            const vm = c.exercises[2];
+            // Tutte le serie fatte: non c'e' una serie da caricare.
+            for (let j = 0; j < vm.rows.length; j++) { c.setLoad(vm, j, 5); c.setReps(vm, j, 10); c.confirmSet(vm, j); }
+            aggiorna();
+            c.foglioCarico = { vm, serie: null };
+            c.foglioCaricoAperto = true;
+            aggiorna();
+            await vi.waitFor(() => expect(foglio()).not.toBeNull());
+            expect(foglio()!.querySelector('ion-list.rip-pesi')).toBeNull();
+          });
+        });
       });
 
       it('dopo una pausa, una serie di oggi sopra l\'ultima volta toglie "Per ripartire" e lo sconto: oggi si e\' gia\' misurato', async () => {
