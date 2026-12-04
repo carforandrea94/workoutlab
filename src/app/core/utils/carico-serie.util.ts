@@ -1,5 +1,5 @@
 import { ProgramLoad } from '../../models/workout.model';
-import { RmRow, repsAtPercent } from './load-estimate.util';
+import { RmRow, loadAtRepsPercent, repsAtPercent } from './load-estimate.util';
 import { percentualeRm } from './percentuale-rm.util';
 import { conSconto } from './fatica.util';
 import { PASSO_PROGRESSIONE } from './progressione.util';
@@ -105,6 +105,69 @@ function ripetizioni(raw: string | null | undefined): number | null {
 }
 
 /**
+ * Le correzioni che abbassano i pesi stimati: l'ordine degli esercizi e la
+ * ripresa dopo una pausa. Si sommano, fino a un tetto (vedi pausa.util).
+ */
+function correzioneDi(d: DatiCarico) {
+  const fatica = d.fatica?.percento ?? 0;
+  const pausa = d.pausa ?? 0;
+  const sconto = Math.min(MASSIMO_SCONTO, fatica + pausa);
+  const perche = fatica && pausa ? 'per ordine e ripresa' : fatica ? 'per l\'ordine' : 'per ripartire';
+  return { fatica, pausa, sconto, perche };
+}
+
+/** Le ripetizioni per cui il foglio dice che peso usare, quelle con cui si lavora di solito. */
+export const RIPETIZIONI_DEL_FOGLIO = [6, 8, 10, 12, 15] as const;
+
+/** Il peso di lavoro per un numero di ripetizioni. */
+export interface PesoPerRipetizioni {
+  reps: number;
+  kg: number;
+  /** Il peso come percentuale del massimale. */
+  percento: number | null;
+  /** Sono le ripetizioni che il piano chiede oggi. */
+  oggi: boolean;
+}
+
+export interface PesiPerRipetizioni {
+  /** La percentuale di lavoro scelta in Impostazioni, valida per tutto il programma. */
+  percent: number;
+  /** "−5% per l'ordine": i pesi scendono, e il foglio lo dice come le altre fonti. null: nessuna correzione. */
+  correzione: string | null;
+  righe: PesoPerRipetizioni[];
+}
+
+/**
+ * Che peso usare per restare alla percentuale di lavoro, a ripetizioni diverse.
+ *
+ * La percentuale e' quella del peso con cui si fanno al massimo quelle
+ * ripetizioni, non del massimale a una: all'85%, per sei ripetizioni, e'
+ * l'85% di quanto si solleverebbe al cedimento in sei. Cosi' il peso cala al
+ * crescere delle ripetizioni (con un massimale di 29 kg: 21 per sei, 17 per
+ * dodici) e lo sforzo resta lo stesso, con un margine di circa il 15%. La riga
+ * "Dal programma" dice invece un peso solo, perche' e' l'85% del massimale a
+ * una ripetizione.
+ *
+ * Gli sconti per l'ordine e per la ripresa valgono come per le altre stime.
+ * Nulla senza massimale o senza una percentuale scelta, e dal secondo blocco di
+ * un cluster: li' il peso e' quello del primo.
+ */
+export function pesiPerRipetizioni(d: DatiCarico): PesiPerRipetizioni | null {
+  const massimale = d.rmRows?.find(r => r.reps === 1)?.load ?? null;
+  const percent = d.programma?.percent ?? null;
+  if (!massimale || !percent) return null;
+  if (d.primoBlocco != null && (d.blocco ?? 1) > 1) return null;
+  const { sconto, perche } = correzioneDi(d);
+  const righe: PesoPerRipetizioni[] = [];
+  for (const reps of RIPETIZIONI_DEL_FOGLIO) {
+    const kg = conSconto(loadAtRepsPercent(massimale, reps, percent), sconto);
+    if (kg > 0) righe.push({ reps, kg, percento: percentualeRm(kg, massimale), oggi: d.previste === reps });
+  }
+  if (!righe.length) return null;
+  return { percent, correzione: sconto ? `−${sconto}% ${perche}` : null, righe };
+}
+
+/**
  * Le fonti di un peso per questa serie, nell'ordine in cui le si guarda: quello
  * che si e' fatto l'ultima volta (un fatto), il passo che ne viene (avanti se
  * sono uscite tutte le ripetizioni, indietro se si riparte da una pausa),
@@ -133,11 +196,7 @@ export function opzioniCarico(d: DatiCarico): OpzioneCarico[] {
       ? `Oggi il piano ne chiede ${d.previste}: a questo peso ne escono circa ${attese}.`
       : null;
   };
-  const fatica = d.fatica?.percento ?? 0;
-  const pausa = d.pausa ?? 0;
-  // Le due correzioni si sommano, fino a un tetto (vedi pausa.util).
-  const sconto = Math.min(MASSIMO_SCONTO, fatica + pausa);
-  const perche = fatica && pausa ? 'per ordine e ripresa' : fatica ? 'per l\'ordine' : 'per ripartire';
+  const { fatica, pausa, sconto, perche } = correzioneDi(d);
   const conCorrezione = (testo: string) => (sconto ? `${testo}, −${sconto}% ${perche}` : testo);
 
   const fatta = d.ultima?.serie[d.serie];

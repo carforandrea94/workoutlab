@@ -959,4 +959,20 @@ describe('styles.css — la scala dei pesi', () => {
     expect(regola('.carico-num')).toContain('flex-shrink:0');
     expect(regola('.carico-meta')).toContain('white-space:nowrap');
   });
+
+  it('la spunta della tabella "peso di lavoro" occupa sempre lo stesso spazio e non si restringe: i pesi restano in colonna', () => {
+    const r = regola('.rip-spunta');
+    expect(r).toContain('width:18px');
+    expect(r).toContain('flex-shrink:0');
+  });
+
+  it('nella tabella "peso di lavoro" il peso sta a destra, accanto alla spunta, e non al centro fra il nome e la spunta', () => {
+    expect(regola('.rip-peso .carico-num')).toContain('margin-inline-start:auto');
+    expect(regola('.rip-peso .carico-voce')).toContain('gap:9px');
+  });
+
+  it('le righe del peso di lavoro e la loro lista si disegnano come quelle delle fonti', () => {
+    expect(css).toContain('.scelta-sheet ion-item.scelta-opt,.scelta-sheet ion-item.rip-peso{');
+    expect(css).toContain('ion-list.carico-lettura,ion-list.rip-pesi{');
+  });
 });

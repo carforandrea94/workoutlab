@@ -164,6 +164,22 @@ export function loadAtPercent(oneRepMax: number, percent: number): number {
 }
 
 /**
+ * Il carico a una certa percentuale del peso con cui si fanno al massimo
+ * `reps` ripetizioni, al mezzo chilo.
+ *
+ * E' il peso "di lavoro" per quelle ripetizioni: non quello con cui si
+ * arriva al cedimento, ma una sua quota (85% del carico da sei ripetizioni
+ * lascia margine, e di ripetizioni ne escono di piu'). Si arrotonda una volta
+ * sola, alla fine: partire da loadAtReps, gia' arrotondato, e poi prendere la
+ * percentuale sommerebbe due arrotondamenti (25 x 0,85 = 21,25 e non 21,2).
+ */
+export function loadAtRepsPercent(oneRepMax: number, reps: number, percent: number): number {
+  if (!isFinite(oneRepMax) || !isFinite(reps) || !isFinite(percent)) return 0;
+  if (oneRepMax <= 0 || reps <= 0 || reps > 36 || percent <= 0) return 0;
+  return Math.round(oneRepMax * (37 - reps) / 36 * percent / 100 * 2) / 2;
+}
+
+/**
  * Quante ripetizioni escono, secondo Brzycki, a una data percentuale del
  * massimale. E' l'inversa della tabella: 100% da' 1, 75% ne da' 10.
  *

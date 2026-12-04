@@ -591,6 +591,34 @@
             </ng-template>
           </ng-container>
         </ng-container>
+
+        <!-- Che peso usare per restare alla percentuale di lavoro, a ripetizioni diverse: la percentuale e' del peso con
+             cui si fanno al massimo quelle ripetizioni, quindi il peso cala al crescere delle ripetizioni e lo
+             sforzo resta lo stesso (vedi pesiPerRipetizioni). Una fonte in piu': toccarla mette il peso nella ruota. -->
+        <ng-container *ngIf="pesiDelFoglio(f) as t">
+          <p class="scelta-gruppo">Peso di lavoro · {{ t.percent }}%<ng-container *ngIf="t.correzione">, {{ t.correzione }}</ng-container></p>
+          <ion-list class="rip-pesi" lines="full"
+            [attr.aria-label]="'Peso di lavoro al ' + t.percent + ' per cento, a ripetizioni diverse'">
+            <ion-item class="rip-peso" *ngFor="let r of t.righe" [button]="!setsLocked" [detail]="false"
+              (click)="scegliPesoPerRipetizioni(f, r.kg, $event)">
+              <span class="carico-voce">
+                <span class="carico-testo">
+                  <span class="carico-titolo">{{ r.reps }} ripetizioni</span>
+                  <span class="carico-dettaglio" *ngIf="r.oggi">Quelle previste oggi</span>
+                </span>
+                <span class="carico-num">
+                  <span class="carico-kg">{{ kg(r.kg) }} kg</span>
+                  <span class="carico-meta" *ngIf="r.percento !== null">{{ r.percento }}% del massimale</span>
+                </span>
+                <!-- Lo spazio c'e' sempre, anche senza spunta: i pesi restano incolonnati. -->
+                <span class="rip-spunta" *ngIf="!setsLocked">
+                  <span *ngIf="pesoInRuota(f, r.kg)" role="img" aria-label="Nella ruota"><app-icona name="checkmark" [size]="18"></app-icona></span>
+                </span>
+              </span>
+            </ion-item>
+          </ion-list>
+          <p class="scelta-hint carico-dopo">Percentuale di lavoro {{ t.percent }}%, applicata al peso con cui faresti al massimo quelle ripetizioni: ne escono di più di quelle scritte.</p>
+        </ng-container>
       </div>
      </ng-template>
     </ion-modal>

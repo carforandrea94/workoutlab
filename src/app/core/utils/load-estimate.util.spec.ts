@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   estimateOneRepMax, loadAtReps, bestSet, oneRepMaxOf, rmTable, RM_TABLE_MAX_REPS,
-  loadAtPercent, repsAtPercent, numeroSevero,
+  loadAtPercent, loadAtRepsPercent, repsAtPercent, numeroSevero,
   esercizioFatto, caricoMassimo
 } from './load-estimate.util';
 
@@ -248,5 +248,44 @@ describe('esercizioFatto e caricoMassimo', () => {
   it('su un cluster si guardano i blocchi fatti, non il riassunto della serie', () => {
     const serie = { load: '62,5-55', reps: '8+6', done: true, blocks: [{ load: '62,5', reps: '8', done: true }, { load: '65', reps: '6', done: false }] };
     expect(caricoMassimo({ sets: [serie] })).toBe(62.5);
+  });
+});
+
+/**
+ * Il peso di lavoro per un numero di ripetizioni: la percentuale scelta del
+ * peso con cui si fanno al massimo quelle ripetizioni. Gli esempi sono quelli
+ * del foglio di un esercizio con massimale 29 kg, all'85%.
+ */
+describe('loadAtRepsPercent', () => {
+  it('con 29 kg all\'85%: 21 per sei ripetizioni, 20 per otto, 18,5 per dieci, 17 per dodici, 15 per quindici', () => {
+    const kg = [6, 8, 10, 12, 15].map(r => loadAtRepsPercent(29, r, 85));
+    expect(kg).toEqual([21, 20, 18.5, 17, 15]);
+  });
+
+  it('il peso cala al crescere delle ripetizioni', () => {
+    const kg = [1, 3, 6, 8, 10, 12, 15].map(r => loadAtRepsPercent(100, r, 85));
+    for (let i = 1; i < kg.length; i++) expect(kg[i]).toBeLessThan(kg[i - 1]);
+  });
+
+  it('a una ripetizione e al 100% e\' il massimale', () => {
+    expect(loadAtRepsPercent(29, 1, 100)).toBe(29);
+  });
+
+  it('si arrotonda una volta sola: 24,97 x 0,85 e\' 21,2 (21), non 25 x 0,85 = 21,25 (21,5)', () => {
+    expect(loadAtReps(29, 6)).toBe(25);
+    expect(loadAtRepsPercent(29, 6, 85)).toBe(21);
+  });
+
+  it('con la percentuale piu\' bassa i pesi scendono: 75% di 29 kg per dieci ripetizioni e\' 16,5', () => {
+    expect(loadAtRepsPercent(29, 10, 75)).toBe(16.5);
+  });
+
+  it('numeri senza senso danno 0', () => {
+    expect(loadAtRepsPercent(0, 6, 85)).toBe(0);
+    expect(loadAtRepsPercent(29, 0, 85)).toBe(0);
+    expect(loadAtRepsPercent(29, 37, 85)).toBe(0);
+    expect(loadAtRepsPercent(29, 6, 0)).toBe(0);
+    expect(loadAtRepsPercent(NaN, 6, 85)).toBe(0);
+    expect(loadAtRepsPercent(29, 6, NaN)).toBe(0);
   });
 });
