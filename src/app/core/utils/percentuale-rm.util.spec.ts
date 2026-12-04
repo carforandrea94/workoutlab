@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BlockRow, SerieRow } from './extra-sets.util';
-import { massimaleDiOggi, percentualeRm, pesoDellaSerie, rigaInFuoco, serieFatteOggi } from './percentuale-rm.util';
+import { massimaleDiOggi, percentualeDellaSerie, percentualeRm, pesoDellaSerie, rigaInFuoco, serieFatteOggi } from './percentuale-rm.util';
 
 const riga = (o: Partial<SerieRow> = {}): SerieRow => ({
   reps: '', load: '', done: false, ripPlaceholder: '', loadPlaceholder: '', extra: false, ...o
@@ -145,5 +145,84 @@ describe('rigaInFuoco', () => {
 
   it('senza serie non c\'e\' niente in fuoco', () => {
     expect(rigaInFuoco([], null)).toBe(-1);
+  });
+});
+
+/**
+ * Il caso di Alzate laterali: massimale 29 kg, programma all'85% = 24,5 kg. Spuntare la serie a
+ * 24,5 kg portava il massimale a 35,5 e la percentuale della serie da 84% a 69%.
+ */
+describe('percentualeDellaSerie', () => {
+  const aperta = (load: string) => riga({ loadPlaceholder: load, ripPlaceholder: '12' });
+
+  it('la serie col peso del programma resta all\'84% anche dopo averla fatta a 12 ripetizioni', () => {
+    // Prima di spuntare: 24,5 su 29.
+    expect(percentualeDellaSerie([aperta('24,5')], 0, 29)).toBe(84);
+    // Dopo: la serie stima un massimale di 35,5, ma lei si legge su quello di prima.
+    expect(massimaleDiOggi(29, [fatta('24,5', '12')])!.value).toBe(35.5);
+    expect(percentualeDellaSerie([fatta('24,5', '12')], 0, 29)).toBe(84);
+  });
+
+  it('a 7, 8, 10 o 12 ripetizioni il risultato e\' lo stesso: dipende dal peso, non da quante ne escono', () => {
+    for (const reps of ['7', '8', '10', '12']) expect(percentualeDellaSerie([fatta('24,5', reps)], 0, 29), reps).toBe(84);
+  });
+
+  it('le serie di prima non scendono quando una dopo alza ancora il massimale', () => {
+    // 20 x 12 alza da 17,5 a 29; 24,5 x 12 lo porta a 35,5.
+    const rows = [fatta('20', '12'), fatta('24,5', '12')];
+    expect(percentualeDellaSerie(rows, 0, 17.5)).toBe(69);
+    expect(percentualeDellaSerie(rows, 1, 17.5)).toBe(84);
+    // Prima della seconda serie la prima valeva 69, e dopo anche.
+    expect(percentualeDellaSerie([rows[0], aperta('24,5')], 0, 17.5)).toBe(69);
+  });
+
+  it('una serie sopra il massimale di prima si legge sul nuovo, che la include: mai sopra il cento', () => {
+    // 20 kg su un massimale di 17,5: il vecchio era sbagliato. 20 x 12 stima 29: 69%.
+    expect(percentualeDellaSerie([fatta('20', '12')], 0, 17.5)).toBe(69);
+    // 30 x 5 su 29: stima 33,75 (34 al mezzo chilo), la serie e' l'88% del nuovo.
+    expect(percentualeDellaSerie([fatta('30', '5')], 0, 29)).toBe(88);
+  });
+
+  it('senza nessun massimale prima, la prima serie si legge su quello che stima', () => {
+    expect(percentualeDellaSerie([fatta('20', '12')], 0, null)).toBe(69);
+    expect(percentualeDellaSerie([fatta('20', '12')], 0, undefined)).toBe(69);
+  });
+
+  it('una serie al peso del massimale di prima resta al cento per cento', () => {
+    expect(percentualeDellaSerie([fatta('29', '12')], 0, 29)).toBe(100);
+  });
+
+  it('una serie pesante ma con troppe ripetizioni per stimare (20) non alza niente: si legge su quello di prima', () => {
+    expect(percentualeDellaSerie([fatta('30', '20')], 0, 29)).toBe(103);
+  });
+
+  it('una serie non fatta si legge sul massimale di adesso, con le serie fatte dopo di lei', () => {
+    const rows = [aperta('20'), riga(), fatta('20', '12')];
+    expect(percentualeDellaSerie(rows, 0, 17.5)).toBe(69);
+    // Senza serie fatte, quello dell'ultima volta.
+    expect(percentualeDellaSerie([aperta('20')], 0, 17.5)).toBe(114);
+  });
+
+  it('la serie fatta usa il peso scritto, o quello suggerito se il campo e\' vuoto', () => {
+    expect(percentualeDellaSerie([riga({ done: true, loadPlaceholder: '24,5', ripPlaceholder: '12' })], 0, 29)).toBe(84);
+  });
+
+  it('su un cluster conta il primo blocco: da fare si legge sul massimale di adesso, fatto resta com\'era', () => {
+    const daFare = riga({ blocks: [blocco({ loadPlaceholder: '62,5', ripPlaceholder: '8' }), blocco({ loadPlaceholder: '55', ripPlaceholder: '8' })] });
+    expect(percentualeDellaSerie([daFare], 0, 100)).toBe(63);
+    // Fatto il primo blocco a 62,5 x 8 (stima 77,6 < 100): resta 63. Il secondo blocco non conta.
+    const fatto = riga({ blocks: [blocco({ load: '62,5', reps: '8', done: true }), blocco({ load: '55', reps: '8', done: false })] });
+    expect(percentualeDellaSerie([fatto], 0, 100)).toBe(63);
+    // Su un massimale piu' basso che il blocco supera (60), si legge sul nuovo: 62,5 x 8 stima 77,6 (77,5) e il blocco e' l'81%.
+    expect(percentualeDellaSerie([fatto], 0, 60)).toBe(81);
+    // Sotto il peso del blocco ma sopra il massimale di prima (70 > 62,5): resta su quello di prima, 89%.
+    expect(percentualeDellaSerie([fatto], 0, 70)).toBe(89);
+  });
+
+  it('una serie senza peso, una che non c\'e\' o senza massimale: nessun numero', () => {
+    expect(percentualeDellaSerie([riga({ ripPlaceholder: '10' })], 0, 29)).toBeNull();
+    expect(percentualeDellaSerie([aperta('20')], 3, 29)).toBeNull();
+    expect(percentualeDellaSerie([], 0, 29)).toBeNull();
+    expect(percentualeDellaSerie([aperta('20')], 0, null)).toBeNull();
   });
 });

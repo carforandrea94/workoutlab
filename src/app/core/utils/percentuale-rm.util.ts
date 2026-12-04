@@ -11,7 +11,8 @@ import { BlockRow, SerieRow } from './extra-sets.util';
  * una serie che lo supera lo alza, una piu' leggera non lo abbassa mai, perche'
  * un esercizio finito male non fa diventare piu' debole di com'eri.
  *
- * La percentuale e' quella del foglio: il peso diviso il massimale.
+ * La percentuale e' quella del foglio: il peso diviso il massimale. Ma una
+ * serie gia' fatta non si sposta quando la si salva (vedi percentualeDellaSerie).
  */
 
 /** Il massimale di oggi, e quando viene da oggi, la serie da cui nasce. */
@@ -73,6 +74,40 @@ export function pesoDellaSerie(row: SerieRow): number | null {
 export function percentualeRm(kg: number | null, massimale: number | null | undefined): number | null {
   if (kg === null || !massimale || massimale <= 0) return null;
   return Math.round(kg / massimale * 100);
+}
+
+/**
+ * La percentuale del massimale di UNA serie, che non si sposta quando la si salva.
+ *
+ * Il massimale di oggi sale con le serie fatte, e una serie appena spuntata ne
+ * fa parte: se la percentuale si leggeva sempre sul massimale di adesso, la
+ * serie che alza il massimale veniva misurata su se stessa, e finiva al
+ * percento delle sue ripetizioni qualunque peso avesse. Con il peso scelto dal
+ * programma (85% di 29 kg = 24,5) e 12 ripetizioni, 84% prima di spuntare e 69%
+ * dopo; e le serie di prima scendevano a loro volta (da 69 a 56) a ogni serie
+ * che alzava ancora il massimale.
+ *
+ * Quindi una serie fatta si legge sul massimale che c'era quando e' cominciata:
+ * quello dell'ultima volta alzato dalle serie PRIMA di lei. Fa eccezione la
+ * serie che quel massimale lo supera (peso sopra il cento per cento): lì il
+ * vecchio massimale era sbagliato, e si legge sul nuovo, che la include. Una
+ * serie non ancora fatta - quella aperta, quelle da venire - si legge sul
+ * massimale di adesso, com'e' giusto: e' quello da cui parte il suo peso.
+ *
+ * Su un cluster conta il peso del primo blocco, come per il massimale. Nessun
+ * numero per una serie senza un peso vero o senza massimale.
+ */
+export function percentualeDellaSerie(rows: readonly SerieRow[], indice: number, precedente: number | null | undefined): number | null {
+  const row = rows[indice];
+  if (!row) return null;
+  const kg = pesoDellaSerie(row);
+  if (kg === null) return null;
+  // Su un cluster il peso e' quello del primo blocco, e la serie e' fatta quando lo e' un blocco (come in serieFatteOggi).
+  const fatta = row.blocks?.length ? row.blocks.some(b => b.done) : !!row.done;
+  if (!fatta) return percentualeRm(kg, massimaleDiOggi(precedente, rows)?.value);
+  const prima = massimaleDiOggi(precedente, rows.slice(0, indice))?.value;
+  if (prima && kg <= prima) return percentualeRm(kg, prima);
+  return percentualeRm(kg, massimaleDiOggi(precedente, rows.slice(0, indice + 1))?.value);
 }
 
 /**

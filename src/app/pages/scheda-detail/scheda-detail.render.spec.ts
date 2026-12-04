@@ -660,11 +660,11 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         expect(pct(card())).toBe('91%');
         c.setReps(vm, 0, 6);
 
-        // Spuntata, la serie 1 resta con la sua percentuale e il chip passa alla 2 (80 kg).
-        // 85 x 6 -> massimale di oggi 98,5: 85 e' l'86%, 80 e' l'81%.
+        // Spuntata, la serie 1 resta con la sua percentuale (91%: l'85 su 93 di prima, non su se stessa) e il chip
+        // passa alla 2 (80 kg). 85 x 6 -> massimale di oggi 98,5: la serie 2 e' l'81%.
         c.confirmSet(vm, 0);
         aggiorna();
-        expect(Array.from(card().querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['86%']);
+        expect(Array.from(card().querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['91%']);
         expect(pct(card())).toBe('81%');
       });
 
@@ -820,6 +820,73 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
             ['Prova di più', '14,5 kg', '50% · circa 19 rip.'],
             ['Come l\'ultima volta', '12 kg', '41% · circa 22 rip.']
           ]);
+        });
+
+        /**
+         * Il peso del programma (85% di 29 = 24,5 kg) dava 84% prima di spuntare la serie e 69% dopo: la serie
+         * alzava il massimale (a 12 ripetizioni stima 35,5) e veniva misurata su se stessa. Le serie di prima
+         * scendevano a loro volta (da 69 a 56).
+         */
+        describe('salvare una serie non ne sposta la percentuale', () => {
+          const righeChiuse = (card: HTMLElement) => Array.from(card.querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim());
+          const chip = (card: HTMLElement) => card.querySelector('button.ex-chip.rm .rm-pct')!.textContent!.trim();
+
+          it('con il peso del programma e 12 ripetizioni la serie resta all\'84%, e il massimale di oggi sale', async () => {
+            const { vm, c, tutti, aggiorna } = await conVentiPerDodici();
+            const card = tutti('.exslide')[2];
+            c.setLoad(vm, 1, 24.5); c.setReps(vm, 1, 12);
+            aggiorna();
+            expect(c.percentualeRiga(vm, vm.rows[1])).toBe(84);
+            c.confirmSet(vm, 1);
+            aggiorna();
+            // Dopo: il massimale e' 35,5, ma la serie non cambia.
+            expect(c.massimaleOggi(vm)!.value).toBe(35.5);
+            expect(c.percentualeRiga(vm, vm.rows[1])).toBe(84);
+            expect(chip(card)).toBe('84%');
+            expect(card.querySelector('button.ex-chip.rm')!.getAttribute('aria-label')).toContain('Massimale stimato 35,5 kg, 84% sulla serie in corso');
+          });
+
+          it('la serie di prima non scende quando la seguente alza ancora il massimale', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            expect(c.percentualeRiga(vm, vm.rows[0])).toBe(69);
+            c.setLoad(vm, 1, 24.5); c.setReps(vm, 1, 12); c.confirmSet(vm, 1);
+            aggiorna();
+            expect(c.percentualeRiga(vm, vm.rows[0])).toBe(69);
+          });
+
+          it('la serie che supera il massimale di prima si legge sul nuovo, non sopra il cento', async () => {
+            const { vm, c, tutti, aggiorna } = await conVentiPerDodici();
+            // 20 x 12 su un massimale di 17,5 (ultima volta): 114% sul vecchio, 69% sul nuovo.
+            expect(c.massimaleOggi(vm)!.value).toBe(29);
+            expect(c.percentualeRiga(vm, vm.rows[0])).toBe(69);
+            aggiorna();
+            expect(tutti('.exslide')[2].querySelector('button.ex-chip.rm .rm-pct')!.textContent!.trim()).toBe('50%');
+          });
+
+          it('a 7, 8 e 12 ripetizioni la percentuale della serie e\' la stessa', async () => {
+            for (const reps of [7, 8, 12]) {
+              TestBed.resetTestingModule();
+              const { vm, c, aggiorna } = await conVentiPerDodici();
+              c.setLoad(vm, 1, 24.5); c.setReps(vm, 1, reps); c.confirmSet(vm, 1);
+              aggiorna();
+              expect(c.percentualeRiga(vm, vm.rows[1]), String(reps)).toBe(84);
+            }
+          });
+
+          it('la serie dopo si legge sul massimale alzato: lo stesso peso pesa meno', async () => {
+            const { vm, c, aggiorna } = await conVentiPerDodici();
+            c.setLoad(vm, 1, 24.5); c.setReps(vm, 1, 12); c.confirmSet(vm, 1);
+            aggiorna();
+            // Una terza serie a 24,5 kg e' il 69% di 35,5.
+            c.addSet(vm);
+            aggiorna();
+            expect(vm.rows.length).toBe(3);
+            c.setLoad(vm, 2, 24.5);
+            aggiorna();
+            expect(c.percentualeRiga(vm, vm.rows[2])).toBe(69);
+            // E la seconda, gia' fatta, resta com'era.
+            expect(c.percentualeRiga(vm, vm.rows[1])).toBe(84);
+          });
         });
 
         it('sulla card la percentuale e\' la stessa del foglio: la serie 2 a 20 kg e\' il 69%', async () => {

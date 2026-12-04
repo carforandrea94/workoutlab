@@ -34,7 +34,7 @@ import { ToastService } from '../../services/toast.service';
 import { serieDiRiscaldamento } from '../../core/utils/riscaldamento.util';
 import { conSconto, primaDelloStessoGruppo, scontoFatica } from '../../core/utils/fatica.util';
 import { PASSO_PROGRESSIONE, provaDiPiu, ripetizioniDaRaggiungere } from '../../core/utils/progressione.util';
-import { MassimaleDiOggi, massimaleDiOggi, percentualeRm, pesoDellaSerie, rigaInFuoco } from '../../core/utils/percentuale-rm.util';
+import { MassimaleDiOggi, massimaleDiOggi, percentualeDellaSerie, rigaInFuoco } from '../../core/utils/percentuale-rm.util';
 import { PuntoScala } from '../../core/utils/scala-carichi.util';
 import { ScalaCarichiComponent } from '../../components/scala-carichi/scala-carichi.component';
 import { scontoPausa } from '../../core/utils/pausa.util';
@@ -1772,19 +1772,20 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /**
    * La percentuale del massimale di una serie, per la tabella e per le righe
-   * chiuse. Non sui cluster: li' il peso e' dei blocchi, e ogni blocco ha il suo.
+   * chiuse. Una serie fatta si legge sul massimale che c'era prima di lei: salvarla non la sposta
+   * (vedi percentualeDellaSerie). Non sui cluster: li' il peso e' dei blocchi, e ogni blocco ha il suo.
    */
   percentualeRiga(vm: ExerciseVM, row: SerieRow): number | null {
     // Nello storico si corregge una seduta passata: il massimale di "oggi" non c'entra.
     if (this.isStorico || vm.cluster || row.blocks?.length) return null;
-    return percentualeRm(pesoDellaSerie(row), this.massimaleOggi(vm)?.value);
+    return percentualeDellaSerie(vm.rows, vm.rows.indexOf(row), vm.insight?.oneRm?.value);
   }
 
   /** La percentuale sul chip dell'esercizio: quella della serie aperta, o della prossima da fare. */
   percentualeInFuoco(vm: ExerciseVM): number | null {
     if (this.isStorico) return null;
     const j = rigaInFuoco(vm.rows, vm.activeRow);
-    return j < 0 ? null : percentualeRm(pesoDellaSerie(vm.rows[j]), this.massimaleOggi(vm)?.value);
+    return j < 0 ? null : percentualeDellaSerie(vm.rows, j, vm.insight?.oneRm?.value);
   }
 
   /** Il nome del bilanciere: un'icona sola non dice niente a chi non la vede. */
