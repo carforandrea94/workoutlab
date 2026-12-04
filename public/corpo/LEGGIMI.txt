@@ -1,0 +1,4 @@
+Le immagini di questa cartella (atleta uomo e donna, di fronte e di schiena, versione chiara e scura)
+vengono dal pacchetto npm js-rich-body-highlighter 0.1.1 (autore: crmapache), licenza MIT, vedi
+LICENSE-js-rich-body-highlighter.txt. Sono state ridotte a 1024x1536 e ricodificate in WebP.
+Il pacchetto dichiara MIT per tutto e non distingue le immagini dal codice.

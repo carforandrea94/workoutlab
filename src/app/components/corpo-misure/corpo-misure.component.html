@@ -1,0 +1,44 @@
+<div class="corpo">
+  <div class="corpo-vista">
+  <p class="corpo-suggerimento" aria-hidden="true">Tocca un punto</p>
+  <div class="corpo-palco" #palco role="group"
+    aria-label="Corpo. Tocca un punto per scrivere la misura. La lista sotto ha le stesse misure.">
+    <div class="corpo-fig" [style.--z]="ingrandito() ? zoom : 1" [style.--alt.px]="altezza">
+      <img class="corpo-img" [src]="immagine()" [alt]="descrizione()" draggable="false" />
+      <svg class="corpo-segni" [attr.viewBox]="viewBox" preserveAspectRatio="none" aria-hidden="true">
+        @for (s of segni(); track s.chiave) {
+          @if (s.tipo === 'fettuccia') {
+            <g class="corpo-nz" [class.scelto]="s.scelto">
+              <line class="corpo-fett" [attr.x1]="s.x1" [attr.y1]="s.y1" [attr.x2]="s.x2" [attr.y2]="s.y2" />
+              <line class="corpo-nast" [attr.x1]="s.x1" [attr.y1]="s.y1" [attr.x2]="s.x2" [attr.y2]="s.y2" />
+            </g>
+          } @else {
+            <line class="corpo-pinza" [class.scelto]="s.scelto" [attr.x1]="s.x1" [attr.y1]="s.y1" [attr.x2]="s.x2" [attr.y2]="s.y2" />
+          }
+        }
+      </svg>
+      <div class="corpo-punti">
+        @for (p of pallini(); track p.chiave) {
+          <button type="button" class="corpo-pin" [class.pieno]="p.pieno" [class.scelto]="p.scelto"
+            [class.ch-des]="p.ancora === 'destra'" [class.ch-sin]="p.ancora === 'sinistra'"
+            [style.--x]="p.x + '%'" [style.--y]="p.y + '%'"
+            [attr.aria-label]="p.aria" [attr.aria-pressed]="p.scelto" (click)="apri.emit(p.chiave)">
+            <span class="corpo-chip" aria-hidden="true">{{ p.etichetta }}</span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+  <span class="corpo-lato-et sin" aria-hidden="true">{{ etichetteLati().sinistraSchermo }}</span>
+  <span class="corpo-lato-et des" aria-hidden="true">{{ etichetteLati().destraSchermo }}</span>
+  </div>
+  <div class="corpo-guida">
+    <div class="corpo-lati" role="group" aria-label="Lato del corpo">
+      <button type="button" [attr.aria-pressed]="lato() === 'f'" (click)="vaiA('f')">Fronte</button>
+      <button type="button" [attr.aria-pressed]="lato() === 'b'" (click)="vaiA('b')">Retro</button>
+    </div>
+    <div class="corpo-lati">
+      <button type="button" [attr.aria-pressed]="ingrandito()" (click)="alterna()">{{ ingrandito() ? 'Intero' : 'Ingrandisci' }}</button>
+    </div>
+  </div>
+</div>

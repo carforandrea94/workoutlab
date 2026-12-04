@@ -1,0 +1,47 @@
+<ion-modal class="sheet-modal foglio-misura" [isOpen]="aperto()"
+  [breakpoints]="[0, 1]" [initialBreakpoint]="1"
+  (willPresent)="preparaFoglio()" (didPresent)="messoAFuoco()" (didDismiss)="chiudi.emit()">
+  <ng-template>
+    @if (campo(); as c) {
+      <div class="bottomsheet">
+        <p class="confirmtext sheet-title">{{ c.label }}</p>
+
+        <p class="foglio-ultima">{{ ultimaVolta() }}</p>
+        <div class="foglio-andamento">
+          @if (variazione(); as v) {
+            <p class="foglio-delta">{{ v }}</p>
+          } @else if (ultimo()) {
+            <p class="foglio-delta">Qui comparirà l'andamento, dalla seconda misura.</p>
+          }
+          @if (linea(); as l) {
+            <svg class="foglio-linea" [attr.viewBox]="'0 0 ' + l.larghezza + ' ' + l.altezza" role="img" [attr.aria-label]="l.descrizione">
+              <path [attr.d]="l.percorso" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>
+              <circle [attr.cx]="l.cx" [attr.cy]="l.cy" r="3.5" fill="currentColor"></circle>
+            </svg>
+          }
+        </div>
+
+        @if (c.help) {
+          <p class="foglio-aiuto">{{ c.help }}</p>
+        }
+
+        <label class="foglio-campo" [class.errore]="!!errore()">
+          <span class="foglio-campo-nome">Oggi</span>
+          <ion-input #campoTesto class="a-destra" type="text" inputmode="decimal" enterkeyhint="done" placeholder="—"
+            [attr.aria-label]="c.label + ', oggi'" [attr.aria-invalid]="errore() ? 'true' : null"
+            [value]="testo()" (ionInput)="scrivi($event)" (keyup.enter)="conferma()">
+            <span slot="end" class="unita">{{ c.unit }}</span>
+          </ion-input>
+        </label>
+        @if (errore(); as e) {
+          <p class="autherror foglio-errore" role="alert">{{ e }}</p>
+        }
+
+        <div class="confirmbtns">
+          <ion-button class="confirmbtn cancel" (click)="chiudi.emit()">Annulla</ion-button>
+          <ion-button class="confirmbtn confirm" [disabled]="salvando()" (click)="conferma()">{{ salvando() ? 'Salvo…' : 'Salva' }}</ion-button>
+        </div>
+      </div>
+    }
+  </ng-template>
+</ion-modal>

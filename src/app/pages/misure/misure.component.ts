@@ -25,6 +25,13 @@ import { AppStateService } from '../../services/app-state.service';
 import { Obiettivo, normalizzaObiettivo, testoTraguardo } from '../../core/utils/obiettivo.util';
 import { todayLocalISO } from '../../core/utils/date.util';
 import { mediaMobile } from '../../core/utils/settimana.util';
+import { AuthService } from '../../core/services/auth.service';
+import { ThemeService } from '../../services/theme.service';
+import { ToastService } from '../../services/toast.service';
+import { Sex } from '../../core/models/user.model';
+import { GruppoCorpo } from '../../core/utils/corpo-misure.util';
+import { CorpoMisureComponent } from '../../components/corpo-misure/corpo-misure.component';
+import { FoglioMisuraComponent } from '../../components/foglio-misura/foglio-misura.component';
 
 interface FieldOption {
   field: MeasureField;
@@ -73,7 +80,7 @@ export const INVITO_GRUPPO: Record<MeasureCategory, string> = {
   imports: [
     IonButton, IonSpinner, IonSegment, IonSegmentButton, IonList, IonItem, IonLabel, IonNote, IonRadioGroup, IonRadio,
     IonAccordionGroup, IonAccordion, IonFooter, IonCard, IonCardHeader, IonCardTitle, IonCardContent, ...IONIC_PAGE, ...IONIC_LINKS, ...IONIC_REFRESH, CommonModule,
-    GraficoAndamentoComponent, BarraAzioneDirective, IconaComponent
+    GraficoAndamentoComponent, BarraAzioneDirective, IconaComponent, CorpoMisureComponent, FoglioMisuraComponent
   ],
   templateUrl: './misure.component.html'
 })
@@ -110,6 +117,19 @@ export class MisureComponent implements OnInit {
   traguardo: { valore: number; testo: string } | null = null;
   private obiettivo: Obiettivo | null = null;
   private readonly injector = inject(Injector);
+  private readonly auth = inject(AuthService);
+  private readonly tema = inject(ThemeService);
+  private readonly toast = inject(ToastService);
+
+  /** L'ultimo valore di ogni misura, com'e' scritto: i pallini del corpo lo mostrano. */
+  ultimi: Partial<Record<MeasurementKey, string>> = {};
+
+  /** Il foglio dal basso aperto da un pallino del corpo: la misura, e a che punto e' il salvataggio. */
+  foglioAperto = false;
+  campoFoglio: MeasureField | null = null;
+  ultimoFoglio: { value: string; date: string } | null = null;
+  serieFoglio: number[] = [];
+  salvando = false;
 
   @ViewChild(IonContent) content?: IonContent;
 
@@ -154,6 +174,25 @@ export class MisureComponent implements OnInit {
     return this.gruppi[this.categoria];
   }
 
+  /** Il corpo si disegna per circonferenze e pliche: il peso e' uno solo e non sta in nessun punto. */
+  get gruppoCorpo(): GruppoCorpo | null {
+    return this.categoria === 'centimetri' || this.categoria === 'pliche' ? this.categoria : null;
+  }
+
+  /** Il sesso del profilo sceglie l'atleta; senza profilo, l'uomo. */
+  get sesso(): Sex {
+    return this.auth.currentUser()?.sex === 'f' ? 'f' : 'm';
+  }
+
+  get chiaro(): boolean {
+    return this.tema.mode() === 'light';
+  }
+
+  /** Il punto evidenziato sul corpo: quello del foglio aperto, altrimenti la misura che sta sul grafico. */
+  get sceltaCorpo(): MeasurementKey {
+    return this.foglioAperto && this.campoFoglio ? this.campoFoglio.key : this.selectedKey;
+  }
+
   haDati(cat: MeasureCategory): boolean {
     return this.gruppi[cat].some(o => o.hasData);
   }
@@ -174,6 +213,7 @@ export class MisureComponent implements OnInit {
       ]);
       this.allEntries = history;
       this.obiettivo = obiettivo;
+      this.ultimi = lastValues;
 
       const buildGroup = (fields: MeasureField[]): FieldOption[] =>
         fields.map(field => ({
@@ -249,6 +289,56 @@ export class MisureComponent implements OnInit {
     const scorsa = (await content.getScrollElement()).scrollTop;
     if (scorsa <= 24) return;
     await content.scrollToTop(this.movimentoRidotto() ? 0 : 300);
+  }
+
+  /**
+   * Un pallino del corpo: se la misura ha dei dati il grafico passa a lei, e in ogni
+   * caso si apre il foglio per scrivere quella di oggi. Una misura senza dati non
+   * va sul grafico (sarebbe vuoto): il foglio, da solo, dice che e' la prima.
+   */
+  apriPunto(chiave: MeasurementKey): void {
+    const o = this.opzioni.find(x => x.field.key === chiave);
+    if (!o) return;
+    if (o.hasData) this.selectField(o.field);
+    this.campoFoglio = o.field;
+    const storico = this.allEntries.find(e => !!e[chiave]);
+    this.ultimoFoglio = storico ? { value: storico[chiave] as string, date: storico.date } : null;
+    this.serieFoglio = this.allEntries
+      .slice().reverse()
+      .map(e => this.data.parseMeasureValue(e[chiave] as string | null))
+      .filter((v): v is number => v !== null);
+    this.foglioAperto = true;
+    this.cdr.detectChanges();
+  }
+
+  chiudiFoglio(): void {
+    if (!this.foglioAperto) return;
+    this.foglioAperto = false;
+    this.cdr.detectChanges();
+  }
+
+  /** Salva la misura di oggi senza passare dal modulo: gli altri valori di oggi restano (il salvataggio unisce). */
+  async salvaDalFoglio(valore: string): Promise<void> {
+    const campo = this.campoFoglio;
+    if (!campo || this.salvando) return;
+    this.salvando = true;
+    this.cdr.detectChanges();
+    const ok = await this.data.saveCategoryToday(this.categoria, { [campo.key]: valore });
+    this.salvando = false;
+    if (!ok) {
+      this.toast.error('Errore durante il salvataggio. Riprova.');
+      this.cdr.detectChanges();
+      return;
+    }
+    this.foglioAperto = false;
+    this.toast.success(`Salvato: ${campo.label}, ${valore} ${campo.unit}`);
+    await this.load(true);
+    // La misura appena presa va sul grafico, anche se era la prima del gruppo.
+    const salvata = this.opzioni.find(x => x.field.key === campo.key);
+    if (salvata?.hasData && this.selectedKey !== campo.key) {
+      this.selectField(salvata.field);
+      this.cdr.detectChanges();
+    }
   }
 
   private movimentoRidotto(): boolean {
