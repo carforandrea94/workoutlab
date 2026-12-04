@@ -37,6 +37,12 @@
         </ion-segment-button>
       </ion-segment>
 
+      <!-- Il corpo: toccare un punto apre la misura. La lista sotto ha le stesse misure, per chi non vede il disegno. -->
+      @if (gruppoCorpo; as g) {
+        <app-corpo-misure [sesso]="sesso" [gruppo]="g" [chiaro]="chiaro" [ultimi]="ultimi" [scelta]="sceltaCorpo"
+          (apri)="apriPunto($event)"></app-corpo-misure>
+      }
+
       <app-grafico-andamento *ngIf="haDati(categoria)"
         [punti]="punti" [pesate]="pesate" [nome]="nomeGrafico" [unita]="selectedField.unit" [traguardo]="traguardo"></app-grafico-andamento>
       <p class="nota-sotto" *ngIf="haDati(categoria) && pesate && pesate.length >= 2">
@@ -105,3 +111,7 @@
     </ion-button>
   </div>
 </ion-footer>
+
+<!-- Il foglio per scrivere la misura di oggi, aperto da un punto del corpo. -->
+<app-foglio-misura [aperto]="foglioAperto" [campo]="campoFoglio" [ultimo]="ultimoFoglio" [serie]="serieFoglio"
+  [salvando]="salvando" (salva)="salvaDalFoglio($event)" (chiudi)="chiudiFoglio()"></app-foglio-misura>

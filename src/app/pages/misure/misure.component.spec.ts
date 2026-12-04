@@ -6,6 +6,10 @@ import { controllaBarraInBasso } from '../../../test-support/barra-azione';
 import { AppStateService } from '../../services/app-state.service';
 import { MisureComponent } from './misure.component';
 import { MeasurementDataService } from '../../services/measurement-data.service';
+import { AuthService } from '../../core/services/auth.service';
+import { ThemeService } from '../../services/theme.service';
+import { ToastService } from '../../services/toast.service';
+import { signal } from '@angular/core';
 
 /**
  * Misure: in cima il segmento dei gruppi (Peso, Pliche, Centimetri), poi il
@@ -21,17 +25,28 @@ describe('MisureComponent', () => {
     { date: '2026-07-14', peso: '110,9', plicaAddominale: '23', plicaIliaca: null, cmVita: '104' }
   ] as any[];
 
-  async function monta(storico: any[] = storicoBase(), obiettivo: unknown = null) {
+  async function monta(
+    storico: any[] = storicoBase(), obiettivo: unknown = null,
+    utente: { sex?: 'm' | 'f' | null } | null = { sex: 'm' }, tema: 'dark' | 'light' = 'dark'
+  ) {
     const data: Partial<MeasurementDataService> = {
       loadHistory: vi.fn(async () => storico),
-      getLastValues: vi.fn(async () => ({ peso: '113,1', plicaAddominale: '21', plicaIliaca: '16', cmVita: '99,5' }) as any),
+      saveCategoryToday: vi.fn(async () => true),
+      // Come il servizio: per ogni misura, il valore piu' recente che c'e' nello storico.
+      getLastValues: vi.fn(async () => {
+        const out: Record<string, string> = {};
+        for (const e of storico) for (const [k, v] of Object.entries(e)) if (k !== 'date' && v && !(k in out)) out[k] = v as string;
+        return out as any;
+      }),
       parseMeasureValue: (v: string | null) => (v === null || v === undefined ? null : parseFloat(String(v).replace(',', '.')))
     };
     TestBed.configureTestingModule({
       imports: [MisureComponent],
       providers: [
         ...providerPagina(), { provide: MeasurementDataService, useValue: data },
-        { provide: AppStateService, useValue: { load: async () => ({ obiettivo }) } }
+        { provide: AppStateService, useValue: { load: async () => ({ obiettivo }) } },
+        { provide: AuthService, useValue: { currentUser: signal(utente) } },
+        { provide: ThemeService, useValue: { mode: signal(tema) } }
       ]
     });
     const fixture = TestBed.createComponent(MisureComponent);
@@ -512,6 +527,195 @@ describe('MisureComponent', () => {
       expect(fixture.componentInstance.errorMsg).toBe('');
       expect(fixture.componentInstance.traguardo).toBeNull();
       expect((fixture.nativeElement as HTMLElement).querySelector('app-grafico-andamento')).not.toBeNull();
+    });
+  });
+  /**
+   * Il corpo sopra il grafico: per pliche e centimetri un atleta con un pallino per misura.
+   * Toccarne uno sceglie quella misura sul grafico e apre il foglio per scrivere quella di oggi.
+   */
+  describe('il corpo e il foglio della misura', () => {
+    const pallini = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('app-corpo-misure button.corpo-pin'));
+    const pin = (root: HTMLElement, nome: string) => pallini(root).find(b => b.getAttribute('aria-label')!.startsWith(nome))!;
+    const foglio = () => Array.from(document.querySelectorAll<HTMLElement>('ion-modal.foglio-misura')).pop() ?? null;
+    const pulito = (e: Element | null | undefined) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const apriFoglio = async (fixture: any, root: HTMLElement, nome: string) => {
+      pin(root, nome).click();
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(foglio()?.querySelector('.bottomsheet')).not.toBeNull());
+      fixture.detectChanges();
+      return foglio()!;
+    };
+
+    it('sul peso non c\'e\' il corpo: e\' una misura sola, non sta in nessun punto', async () => {
+      const { q } = await monta();
+      expect(q('app-corpo-misure')).toBeNull();
+    });
+
+    it('su pliche e centimetri c\'e\' il corpo, col gruppo giusto', async () => {
+      const { c, fixture, q, root } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      expect(q('app-corpo-misure')).not.toBeNull();
+      expect(pallini(root).map(b => b.getAttribute('aria-label')!.split(',')[0])).toEqual(
+        ['Plica addominale', 'Plica iliaca', 'Plica pettorale', 'Plica quadricipite']);
+      c.cambiaCategoria('centimetri');
+      fixture.detectChanges();
+      expect(pallini(root)[0].getAttribute('aria-label')).toBe('Vita, 99,5 cm. Apri');
+    });
+
+    it('anche un gruppo senza dati ha il corpo: da li\' si comincia', async () => {
+      const storico = storicoBase().map(e => ({ ...e, cmVita: null }));
+      const { c, fixture, q, root } = await monta(storico);
+      c.cambiaCategoria('centimetri');
+      fixture.detectChanges();
+      expect(q('app-corpo-misure')).not.toBeNull();
+      expect(pallini(root).every(b => !b.classList.contains('pieno'))).toBe(true);
+    });
+
+    it('i pallini sono pieni dove la misura ha un valore', async () => {
+      const { c, fixture, root } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      expect(pin(root, 'Plica addominale').classList.contains('pieno')).toBe(true);
+      expect(pin(root, 'Plica iliaca').getAttribute('aria-label')).toBe('Plica iliaca, 16 mm. Apri');
+      expect(pin(root, 'Plica pettorale').classList.contains('pieno')).toBe(false);
+    });
+
+    it('l\'atleta segue il sesso del profilo e il tema', async () => {
+      const donna = await monta(storicoBase(), null, { sex: 'f' }, 'light');
+      donna.c.cambiaCategoria('pliche');
+      donna.fixture.detectChanges();
+      expect(donna.q('app-corpo-misure img')!.getAttribute('src')).toBe('corpo/donna-fronte-chiaro.webp');
+      TestBed.resetTestingModule();
+      const uomo = await monta(storicoBase(), null, { sex: 'm' }, 'dark');
+      uomo.c.cambiaCategoria('pliche');
+      uomo.fixture.detectChanges();
+      expect(uomo.q('app-corpo-misure img')!.getAttribute('src')).toBe('corpo/uomo-fronte-scuro.webp');
+    });
+
+    it('senza il sesso nel profilo (o senza profilo) si parte dall\'uomo', async () => {
+      for (const utente of [null, { sex: null }, {}]) {
+        TestBed.resetTestingModule();
+        const { c, fixture, q } = await monta(storicoBase(), null, utente as any);
+        c.cambiaCategoria('pliche');
+        fixture.detectChanges();
+        expect(q('app-corpo-misure img')!.getAttribute('src')).toContain('uomo-');
+      }
+    });
+
+    it('toccare un pallino con dei dati sceglie quella misura sul grafico e apre il foglio', async () => {
+      const { c, fixture, root, q } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      const f = await apriFoglio(fixture, root, 'Plica iliaca');
+      expect(c.selectedKey).toBe('plicaIliaca');
+      expect(pulito(q('app-grafico-andamento ion-card-title'))).toBe('Plica iliaca');
+      expect(pulito(f.querySelector('.sheet-title'))).toBe('Plica iliaca');
+      expect(pulito(f.querySelector('.foglio-ultima'))).toMatch(/^Ultima volta 16 mm · /);
+      expect(pin(root, 'Plica iliaca').classList.contains('scelto')).toBe(true);
+    });
+
+    it('il foglio ha la storia della misura: per l\'addominale 23, 21, 21 dal più vecchio', async () => {
+      const { c, fixture, root } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      await apriFoglio(fixture, root, 'Plica addominale');
+      expect(c.serieFoglio).toEqual([23, 21, 21]);
+      expect(c.ultimoFoglio).toEqual({ value: '21', date: '2026-10-21' });
+      expect(pulito(foglio()!.querySelector('.foglio-delta'))).toBe('Uguale alla volta prima');
+      expect(pulito(foglio()!.querySelector('.foglio-aiuto'))).toBe('Piega verticale, 2 cm di lato all\'ombelico.');
+    });
+
+    it('un pallino senza dati apre il foglio ma lascia il grafico dov\'era (sarebbe vuoto)', async () => {
+      const { c, fixture, root } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      const f = await apriFoglio(fixture, root, 'Plica pettorale');
+      expect(c.selectedKey).toBe('plicaAddominale');
+      expect(pulito(f.querySelector('.sheet-title'))).toBe('Plica pettorale');
+      expect(pulito(f.querySelector('.foglio-ultima'))).toBe('Ancora nessuna misura');
+      expect(c.serieFoglio).toEqual([]);
+      // Il pallino evidenziato e' quello aperto, finche' il foglio e' aperto.
+      expect(pin(root, 'Plica pettorale').classList.contains('scelto')).toBe(true);
+      expect(pin(root, 'Plica addominale').classList.contains('scelto')).toBe(false);
+    });
+
+    it('salvare scrive solo quella misura di oggi, avvisa, chiude il foglio e rilegge', async () => {
+      const { c, fixture, root, data } = await monta();
+      const toast = TestBed.inject(ToastService);
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      const f = await apriFoglio(fixture, root, 'Plica iliaca');
+      f.querySelector('ion-input')!.dispatchEvent(new CustomEvent('ionInput', { bubbles: true, detail: { value: '14.5' } }));
+      fixture.detectChanges();
+      const letture = (data.loadHistory as any).mock.calls.length;
+      f.querySelector<HTMLElement>('ion-button.confirm')!.click();
+      await vi.waitFor(() => expect(data.saveCategoryToday).toHaveBeenCalledTimes(1));
+      expect(data.saveCategoryToday).toHaveBeenCalledWith('pliche', { plicaIliaca: '14,5' });
+      await vi.waitFor(() => expect((data.loadHistory as any).mock.calls.length).toBeGreaterThan(letture));
+      expect(toast.toast()).toEqual({ kind: 'success', message: 'Salvato: Plica iliaca, 14,5 mm' });
+      expect(c.foglioAperto).toBe(false);
+      expect(c.salvando).toBe(false);
+    });
+
+    it('se il salvataggio non va il foglio resta aperto, col numero, e un avviso dice di riprovare', async () => {
+      const { c, fixture, root, data } = await monta();
+      (data.saveCategoryToday as any).mockResolvedValueOnce(false);
+      const toast = TestBed.inject(ToastService);
+      c.cambiaCategoria('centimetri');
+      fixture.detectChanges();
+      const f = await apriFoglio(fixture, root, 'Vita');
+      f.querySelector('ion-input')!.dispatchEvent(new CustomEvent('ionInput', { bubbles: true, detail: { value: '98' } }));
+      fixture.detectChanges();
+      f.querySelector<HTMLElement>('ion-button.confirm')!.click();
+      await vi.waitFor(() => expect(toast.toast()?.kind).toBe('error'));
+      expect(toast.toast()!.message).toBe('Errore durante il salvataggio. Riprova.');
+      expect(c.foglioAperto).toBe(true);
+      expect(c.salvando).toBe(false);
+      expect(data.loadHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('la prima misura presa da un pallino vuoto va sul grafico, dopo il salvataggio', async () => {
+      const { c, fixture, root, data } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      // Dopo il salvataggio la storia ha il valore nuovo.
+      (data.saveCategoryToday as any).mockImplementationOnce(async () => {
+        (data.loadHistory as any).mockResolvedValue(storicoBase().map((e, i) => i === 0 ? { ...e, plicaPettorale: '12' } : e));
+        return true;
+      });
+      const f = await apriFoglio(fixture, root, 'Plica pettorale');
+      f.querySelector('ion-input')!.dispatchEvent(new CustomEvent('ionInput', { bubbles: true, detail: { value: '12' } }));
+      fixture.detectChanges();
+      f.querySelector<HTMLElement>('ion-button.confirm')!.click();
+      await vi.waitFor(() => expect(c.selectedKey).toBe('plicaPettorale'));
+    });
+
+    it('il foglio si chiude da solo, senza salvare', async () => {
+      const { c, fixture, root, data } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      const f = await apriFoglio(fixture, root, 'Plica iliaca');
+      f.querySelector<HTMLElement>('ion-button.cancel')!.click();
+      fixture.detectChanges();
+      expect(c.foglioAperto).toBe(false);
+      expect(data.saveCategoryToday).not.toHaveBeenCalled();
+      expect(pin(root, 'Plica iliaca').classList.contains('scelto')).toBe(true); // resta la misura del grafico
+    });
+
+    it('un punto che non e\' del gruppo non apre niente', async () => {
+      const { c, fixture } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      c.apriPunto('cmVita');
+      expect(c.foglioAperto).toBe(false);
+    });
+
+    it('la lista sotto resta: e\' lo stesso insieme di misure, per chi non usa il disegno', async () => {
+      const { c, fixture, q } = await monta();
+      c.cambiaCategoria('pliche');
+      fixture.detectChanges();
+      expect(q('ion-list.andamento-misure ion-radio-group')).not.toBeNull();
     });
   });
 });
