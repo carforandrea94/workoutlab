@@ -810,8 +810,8 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
           const f = await apriPer(c, vm, aggiorna);
           expect(pulito(f.querySelector('.massimale-kg'))).toBe('17,5 kg');
           expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 12 × 12 del 07/11 · −2,5 kg sul massimale precedente');
-          // E la scala ha in fondo lo stesso 17,5.
-          expect(pulito(f.querySelector('.scala-kg-massimale'))).toBe('17,5');
+          // E la scala ha sotto la tacca lo stesso 17,5.
+          expect(pulito(f.querySelector('.scala-assi-massimale'))).toBe('100% = 17,5 kg');
         });
 
         it('la tabella dei pesi e il programma restano quelli del 17,5, con o senza 20 x 12 oggi', async () => {
@@ -1124,9 +1124,8 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       const scala = f.querySelector('app-scala-carichi .scala-carichi')!;
       expect(scala).not.toBeNull();
       expect(Array.from(scala.querySelectorAll('.scala-punto')).length).toBe(3);
-      expect(Array.from(scala.querySelectorAll('.scala-kg:not(.scala-kg-massimale)')).map(pulito)).toEqual(['70', '79', '80']);
-      expect(pulito(scala.querySelector('.scala-kg-massimale'))).toBe('93');
-      expect(Array.from(scala.querySelectorAll('.scala-assi span')).map(pulito)).toEqual(['75%', '100% del massimale']);
+      expect(Array.from(scala.querySelectorAll('.scala-kg')).map(pulito)).toEqual(['70', '79', '80']);
+      expect(Array.from(scala.querySelectorAll('.scala-assi span')).map(pulito)).toEqual(['75%', '100% = 93 kg']);
       // Il peso nella ruota e' quello dell'ultima volta (80).
       expect(pulito(scala.querySelector('.scala-kg.scelto'))).toBe('80');
       // Sta fra il titolo del gruppo e le righe.

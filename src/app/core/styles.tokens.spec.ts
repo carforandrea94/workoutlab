@@ -954,6 +954,16 @@ describe('styles.css — la scala dei pesi', () => {
     expect(r).toContain('white-space:nowrap');
   });
 
+  it('la tacca del massimale sta sul 100%, o sul bordo se nessun peso lo supera; la scritta finisce sotto la tacca', () => {
+    expect(regola('.scala-massimale')).toContain('position:absolute');
+    expect(regola('.scala-massimale.in-fondo')).toContain('left:auto;right:0');
+    expect(regola('.scala-assi')).toContain('position:relative');
+    const r = regola('.scala-assi-massimale');
+    expect(r).toContain('position:absolute');
+    expect(r).toContain('transform:translateX(-100%)');
+    expect(r).toContain('white-space:nowrap');
+  });
+
   it('il peso e, sotto, percentuale e ripetizioni: una colonna a destra che non si restringe', () => {
     expect(regola('.carico-num')).toContain('flex-direction:column');
     expect(regola('.carico-num')).toContain('flex-shrink:0');
