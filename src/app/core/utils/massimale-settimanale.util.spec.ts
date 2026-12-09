@@ -174,5 +174,8 @@ describe('massimaliSettimanali', () => {
   it('il nome e\' quello esatto: "Panca" non e\' "Panca piana"', () => {
     const sedute = [seduta('2026-12-01', { name: 'Panca', sets: [serie('100', '5')] })];
     expect(massimaliSettimanali(sedute, 'Panca piana', false, OGGI)).toEqual([]);
+    // E come in tutta la scheda, per intero e con le maiuscole: un esercizio rinominato e' un altro esercizio.
+    const maiuscole = [seduta('2026-12-01', { name: 'panca piana', sets: [serie('100', '5')] })];
+    expect(massimaliSettimanali(maiuscole, 'Panca piana', false, OGGI)).toEqual([]);
   });
 });
