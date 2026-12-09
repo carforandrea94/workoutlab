@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SchedaDetailComponent, precedenteDi } from './scheda-detail.component';
+import { WeeklyProgressService } from '../../services/weekly-progress.service';
 
 /**
  * Copre una regola sola: la scheda si compila solo a sessione avviata.
@@ -983,7 +984,9 @@ describe('SchedaDetailComponent — il massimale sui cluster, dal primo blocco',
     expect(vm.insight.oneRmText).toBeNull();
     expect(vm.insight.rmRows).toBeNull();
     expect(vm.insight.programLoad).toBeNull();
-    expect(component.testoSenzaMassimale(vm)).toBe('Ancora nessun massimale: lo stimo dal primo blocco, appena c\'è una sessione salvata con il suo peso e le sue ripetizioni.');
+    expect(component.testoSenzaMassimale(vm)).toBe(
+      'Ancora nessun massimale: si calcola a fine settimana, dal primo blocco delle serie fatte di tutti i giorni in cui fai questo esercizio. '
+      + 'Compare dal lunedì dopo la prima settimana in cui lo hai fatto.');
   });
 
   it('un primo blocco oltre le 12 ripetizioni non da\' una stima', () => {
@@ -1006,7 +1009,7 @@ describe('SchedaDetailComponent — il massimale sui cluster, dal primo blocco',
     expect(vm.insight.oneRmText).toContain('93 kg');
     expect(vm.insight.oneRmText).not.toContain('primo blocco');
     expect(vm.insight.oneRm.blocco).toBe(false);
-    expect(component.testoSenzaMassimale(vm)).toContain('dalla prima sessione salvata');
+    expect(component.testoSenzaMassimale(vm)).toContain('dalle serie migliori di tutti i giorni');
   });
 
   it('se il protocollo non e\' piu\' a cluster, i primi blocchi delle sedute vecchie valgono ancora', () => {
@@ -1732,6 +1735,189 @@ describe('SchedaDetailComponent — massimale e pesi, le correzioni', () => {
       const { di } = oggi([['Panca piana', 'Petto'], ['Croci', 'Petto']],
         [{ name: 'Croci', sets: [{ load: '30', reps: '15', done: true }] }]);
       expect(di('Croci').insight!.fatica).toBeNull();
+    });
+  });
+});
+
+/**
+ * Il massimale si aggiorna a fine settimana, non a ogni salvataggio. E' uno per
+ * ESERCIZIO: la serie migliore della settimana di calendario (lunedi'-domenica)
+ * fra tutti i giorni di allenamento in cui c'e', e vale dal lunedi' dopo (vedi
+ * massimale-settimanale.util). Salvare una seduta, o spuntare una serie, non lo
+ * sposta: un numero da cui si leggono percentuali e pesi non si muove sotto i piedi.
+ */
+describe('SchedaDetailComponent — il massimale si aggiorna a fine settimana', () => {
+  // Mercoledi' 9 dicembre 2026: la settimana in corso comincia lunedi' 7, l'ultima chiusa e' 30 nov – 6 dic.
+  beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0, 0)));
+
+  const seduta = (date: string, nome: string, sets: any[], dayId = 'day1') =>
+    ({ dayId, date, exercises: [{ name: nome, sets }] });
+  const panca = (date: string, load: string, reps: string, dayId = 'day1') =>
+    seduta(date, 'Panca piana', [{ load, reps }], dayId);
+  const vmDi = (nome: string, muscolo = 'Petto') => ({ ...makeVm(), ex: { name: nome, muscle: muscolo, scheme: 'fisso' }, isFirst: false });
+
+  /** Come loadAll le passa a loadInsights: le sedute di questo giorno e, se la lettura e' riuscita, quelle di tutti. */
+  function conInsight(questoGiorno: any[], tutte: any[] | null = null, vms: any[] = [makeVm()], giorni: any[] = []) {
+    const { component } = makeComponent({ sessionSuQuestoGiorno: true });
+    (component as any).workoutData = { days: giorni };
+    component.exercises = vms;
+    (component as any).loadInsights(questoGiorno.map(s => ({ id: `${s.dayId}_${s.date}`, session: s })), tutte);
+    return { component, vm: vms[0] };
+  }
+
+  it('la seduta di oggi non lo sposta: resta quello dell\'ultima settimana chiusa', () => {
+    // 80 x 6 = 93 (giovedi' scorso); 100 x 5 = 112,5 (oggi): salvata oggi, ma la settimana e' ancora aperta.
+    const { vm } = conInsight([panca('2026-12-03', '80', '6'), panca('2026-12-09', '100', '5')]);
+    expect(vm.insight.oneRm).toMatchObject({ value: 93, load: 80, reps: 6, data: '03/12', settimana: '30 nov – 6 dic', delta: null });
+  });
+
+  it('nemmeno una seduta di questo lunedi\': la settimana in corso comincia li\'', () => {
+    const { vm } = conInsight([panca('2026-12-03', '80', '6'), panca('2026-12-07', '110', '3')]);
+    expect(vm.insight.oneRm.value).toBe(93);
+  });
+
+  it('salvata una seduta, o dieci, il massimale e\' lo stesso', () => {
+    const sedute = [panca('2026-12-03', '80', '6')];
+    const prima = conInsight(sedute).vm.insight.oneRm;
+    sedute.push(panca('2026-12-08', '100', '5'), panca('2026-12-09', '100', '5'));
+    expect(conInsight(sedute).vm.insight.oneRm).toEqual(prima);
+  });
+
+  it('chiusa la settimana la stessa seduta conta: lunedi\' 14 il massimale e\' quello di mercoledi\' 9', () => {
+    const sedute = [panca('2026-12-03', '80', '6'), panca('2026-12-09', '100', '5')];
+    vi.setSystemTime(new Date(2026, 11, 13, 23, 59, 0));   // domenica sera: ancora la settimana del 7
+    expect(conInsight(sedute).vm.insight.oneRm.value).toBe(93);
+    vi.setSystemTime(new Date(2026, 11, 14, 0, 1, 0));     // lunedi' 14
+    const { vm } = conInsight(sedute);
+    // 100 x 5 = 112,5 e dice quando e' stato fatto, la settimana, e di quanto e' salito.
+    expect(vm.insight.oneRm).toMatchObject({ value: 112.5, load: 100, reps: 5, data: '09/12', settimana: '7 – 13 dic', delta: 19.5 });
+    expect(vm.insight.oneRmText).toContain('+19,5 kg');
+  });
+
+  it('e\' la serie migliore della settimana fra TUTTI i giorni: la panca del giovedi\' conta anche sul giorno del lunedi\'', () => {
+    // Questo giorno (day1): 80 x 6 = 93. Un altro giorno (day2), nella stessa settimana: 90 x 5 = 101,5.
+    const questo = panca('2026-12-01', '80', '6', 'day1');
+    const altro = panca('2026-12-04', '90', '5', 'day2');
+    const { vm } = conInsight([questo], [questo, altro]);
+    expect(vm.insight.oneRm).toMatchObject({ value: 101.5, load: 90, reps: 5, data: '04/12' });
+  });
+
+  it('il confronto e\' con la settimana prima, non con la seduta prima', () => {
+    const w1 = panca('2026-11-24', '80', '6', 'day1');            // 93
+    const w2a = panca('2026-12-01', '70', '8', 'day1');           // 70 x 8 = 86,5 (meno)
+    const w2b = panca('2026-12-04', '90', '5', 'day2');           // 90 x 5 = 101,5
+    const { vm } = conInsight([w1, w2a], [w1, w2a, w2b]);
+    expect(vm.insight.oneRm).toMatchObject({ value: 101.5, delta: 8.5, settimana: '30 nov – 6 dic' });
+  });
+
+  it('un esercizio che questo giorno non ha mai avuto prende il massimale dagli altri giorni', () => {
+    const altro = panca('2026-12-04', '90', '5', 'day2');
+    const { vm } = conInsight([], [altro]);
+    expect(vm.insight.oneRm).toMatchObject({ value: 101.5, load: 90, reps: 5 });
+    expect(vm.insight.rmRows.length).toBe(15);
+    // L'ultima volta e' di QUESTO giorno: qui non c'e', e non si inventa.
+    expect(vm.ultima).toBeUndefined();
+    expect(vm.insight.lastText).toBe('');
+  });
+
+  it('senza nessuna seduta non c\'e\' niente da dire', () => {
+    const { vm } = conInsight([], []);
+    expect(vm.insight).toBeNull();
+  });
+
+  it('se la lettura di tutti i giorni non riesce ripiega sulle sedute di questo giorno', () => {
+    const { vm } = conInsight([panca('2026-12-01', '80', '6')], null);
+    expect(vm.insight.oneRm).toMatchObject({ value: 93, load: 80, reps: 6 });
+  });
+
+  it('la lettura di questo giorno, appena fatta, vale piu\' di quella tenuta dal servizio', () => {
+    const vecchia = panca('2026-12-03', '60', '6');   // com'era nella lettura di qualche minuto fa: 69,5
+    const nuova = panca('2026-12-03', '80', '6');     // corretta nel frattempo: 93
+    const { vm } = conInsight([nuova], [vecchia]);
+    expect(vm.insight.oneRm.value).toBe(93);
+  });
+
+  it('una settimana senza l\'esercizio non lo azzera: resta l\'ultimo calcolato', () => {
+    // Solo la settimana del 23 novembre: quella del 30 non l'ha, e il massimale resta il suo.
+    const { vm } = conInsight([panca('2026-11-24', '80', '6')]);
+    expect(vm.insight.oneRm).toMatchObject({ value: 93, settimana: '23 – 29 nov', data: '24/11' });
+  });
+
+  it('un punto per settimana nella storia, dal lunedi\': due sedute nella stessa settimana sono un punto solo', () => {
+    const sedute = [
+      panca('2026-11-17', '70', '6', 'day1'),   // settimana del 16 nov
+      panca('2026-11-24', '75', '6', 'day1'), panca('2026-11-26', '77,5', '6', 'day2'),   // settimana del 23: vale la migliore
+      panca('2026-12-01', '80', '6', 'day1')    // settimana del 30
+    ];
+    const { vm } = conInsight(sedute.filter(s => s.dayId === 'day1'), sedute);
+    expect(vm.insight.storiaMassimale).toEqual([
+      { date: '2026-11-16', value: 81.5 },
+      { date: '2026-11-23', value: 90 },   // 77,5 x 6 = 90,0 (la 75 x 6 varrebbe 87)
+      { date: '2026-11-30', value: 93 }
+    ]);
+  });
+
+  it('la fatica dell\'ordine si confronta con la seduta da cui viene il massimale, anche di un altro giorno', () => {
+    // Allora (day2, 1 dic): "Spinte" (Petto) poi la panca. Oggi (day1): croci, croci 2 e panca, terza.
+    // "Spinte" non e' fra gli esercizi di oggi: il suo gruppo lo dice la scheda del suo giorno.
+    const allora = seduta('2026-12-01', 'Panca piana', [{ load: '80', reps: '6', done: true }], 'day2');
+    allora.exercises.unshift({ name: 'Spinte', sets: [{ load: '30', reps: '10', done: true }] });
+    const croci = vmDi('Croci'), croci2 = vmDi('Croci 2'), pancaVm = { ...vmDi('Panca piana'), isFirst: false };
+    const giorni = [{ id: 'day2', ex: [{ name: 'Spinte', muscle: 'Petto' }, { name: 'Panca piana', muscle: 'Petto' }] }];
+    const { component } = makeComponent({ sessionSuQuestoGiorno: true });
+    (component as any).workoutData = { days: giorni };
+    component.exercises = [croci, croci2, pancaVm];
+    (component as any).loadInsights([], [allora]);
+    // Oggi due esercizi di Petto prima della panca, allora uno (Spinte): ne arriva uno in piu', non due.
+    expect(pancaVm.insight.fatica).toMatchObject({ percento: 5 });
+    expect(pancaVm.insight.fatica.motivo).toContain('un esercizio di Petto in più rispetto al 01/12');
+  });
+
+  /**
+   * Da dove arrivano le sedute di tutti i giorni: dal servizio delle spunte, che le ha gia' lette arrivando
+   * dalla scheda. Si rileggono se mancano o se sono di prima del lunedi' (una PWA lasciata aperta); se la
+   * lettura non va, null, e il massimale ripiega sulle sedute di questo giorno.
+   */
+  describe('la lettura delle sedute di tutti i giorni', () => {
+    const sedute = [panca('2026-12-03', '80', '6', 'day2')];
+    function con(stub: any) {
+      TestBed.configureTestingModule({ providers: [{ provide: WeeklyProgressService, useValue: stub }] });
+      return makeComponent({ sessionSuQuestoGiorno: true }).component as any;
+    }
+
+    it('ha gia\' letto questa settimana: usa quelle che ci sono, senza rileggere', async () => {
+      const refresh = vi.fn(async () => {});
+      const c = con({ caricato: true, lettaQuestaSettimana: () => true, refresh, sedutePiene: () => sedute });
+      expect(await c.tutteLeSedute()).toBe(sedute);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('non ha ancora letto: rilegge, e poi le da\'', async () => {
+      let letto = false;
+      const refresh = vi.fn(async () => { letto = true; });
+      const c = con({ get caricato() { return letto; }, lettaQuestaSettimana: () => letto, refresh, sedutePiene: () => sedute });
+      expect(await c.tutteLeSedute()).toBe(sedute);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('la lettura e\' di prima del lunedi\': rilegge, la settimana appena chiusa deve esserci tutta', async () => {
+      let ricente = false;
+      const refresh = vi.fn(async () => { ricente = true; });
+      const c = con({ caricato: true, lettaQuestaSettimana: () => ricente, refresh, sedutePiene: () => sedute });
+      expect(await c.tutteLeSedute()).toBe(sedute);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('se la lettura non va e non c\'e\' niente di prima, null: si ripiega su questo giorno', async () => {
+      const refresh = vi.fn(async () => {});   // il servizio inghiotte l'errore: caricato resta falso
+      const c = con({ caricato: false, lettaQuestaSettimana: () => false, refresh, sedutePiene: () => [] });
+      expect(await c.tutteLeSedute()).toBeNull();
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('se la lettura lancia, null e niente errore a schermo', async () => {
+      const c = con({ caricato: false, lettaQuestaSettimana: () => false, refresh: async () => { throw new Error('rete'); }, sedutePiene: () => [] });
+      expect(await c.tutteLeSedute()).toBeNull();
     });
   });
 });
