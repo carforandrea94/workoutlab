@@ -162,4 +162,58 @@ describe('WeeklyProgressService', () => {
     expect(service.caricato).toBe(false);
     expect(service.ultimaSeduta()).toBeNull();
   });
+
+  it('tiene le sedute per intero, per il massimale: solo quelle con giorno e data', async () => {
+    oggiE('2026-07-15');
+    const panca = { exercises: [{ name: 'Panca piana', sets: [{ load: '80', reps: '6' }] }] };
+    const { service } = makeService({
+      sessions: [
+        { dayId: 'day1', date: '2026-07-03', ...panca },
+        { dayId: 'day2', date: '2026-07-10', ...panca },
+        { dayId: 'day3', ...panca },          // senza data: non dice niente
+        { date: '2026-07-11', ...panca }      // senza giorno: idem
+      ]
+    });
+    expect(service.sedutePiene()).toEqual([]);
+
+    await service.refresh();
+
+    expect(service.sedutePiene().map(s => `${s.dayId}_${s.date}`)).toEqual(['day1_2026-07-03', 'day2_2026-07-10']);
+    expect(service.sedutePiene()[0].exercises[0].name).toBe('Panca piana');
+  });
+
+  it('una lettura fallita lascia le sedute di prima', async () => {
+    oggiE('2026-07-15');
+    const { service, listAll } = makeService({ sessions: [{ dayId: 'day1', date: '2026-07-03', exercises: [] }] });
+    await service.refresh();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    listAll.mockRejectedValueOnce(new Error('offline'));
+    await service.refresh();
+    expect(service.sedutePiene().length).toBe(1);
+  });
+
+  it('dice se l\'ultima lettura e\' di questa settimana: una PWA aperta oltre il lunedi\' deve rileggere', async () => {
+    oggiE('2026-07-19');   // domenica
+    const { service } = makeService({ sessions: [{ dayId: 'day1', date: '2026-07-18', exercises: [] }] });
+    expect(service.lettaQuestaSettimana()).toBe(false);
+
+    await service.refresh();
+    expect(service.lettaQuestaSettimana()).toBe(true);
+
+    // Stessa settimana, giorni dopo: la lettura vale ancora.
+    vi.setSystemTime(new Date('2026-07-19T23:59:00'));
+    expect(service.lettaQuestaSettimana()).toBe(true);
+    // Scatta il lunedi': la settimana appena chiusa potrebbe non esserci tutta.
+    vi.setSystemTime(new Date('2026-07-20T00:01:00'));
+    expect(service.lettaQuestaSettimana()).toBe(false);
+  });
+
+  it('una lettura fallita non la da\' per fatta questa settimana', async () => {
+    oggiE('2026-07-15');
+    const sessions = { listAll: vi.fn(() => Promise.reject(new Error('rete'))) } as any;
+    const service = TestBed.runInInjectionContext(() => new WeeklyProgressService(sessions));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await service.refresh();
+    expect(service.lettaQuestaSettimana()).toBe(false);
+  });
 });

@@ -44,7 +44,7 @@ describe('ScalaCarichiComponent', () => {
   it('un punto e un\'etichetta per peso, dal piu\' leggero, con i chili come si scrivono qui', () => {
     const { q } = monta();
     expect(q('.scala-punto').length).toBe(3);
-    expect(q('.scala-kg:not(.scala-kg-massimale)').map(e => e.textContent!.trim())).toEqual(['107', '112,2', '114,7']);
+    expect(q('.scala-kg').map(e => e.textContent!.trim())).toEqual(['107', '112,2', '114,7']);
   });
 
   it('i punti stanno dove dice la scala: 85 al 25%, 89 al 45%, 91 al 55%', () => {
@@ -70,14 +70,39 @@ describe('ScalaCarichiComponent', () => {
     expect(sotto).toEqual(['114,7']);
   });
 
-  it('in fondo il massimale, e sotto dove comincia e dove finisce la riga', () => {
+  it('sotto la riga, dove comincia e il massimale in chili alla tacca del 100%', () => {
     const { q } = monta();
-    expect(q('.scala-kg-massimale')[0].textContent!.trim()).toBe('126');
-    expect(q('.scala-assi span').map(e => e.textContent!.trim())).toEqual(['80%', '100% del massimale']);
+    expect(q('.scala-assi span').map(e => e.textContent!.trim())).toEqual(['80%', '100% = 126 kg']);
   });
 
-  it('senza massimale non scrive un numero inventato in fondo', () => {
-    expect(monta(TRAZIONI, null).q('.scala-kg-massimale')[0].textContent!.trim()).toBe('');
+  it('il massimale non e\' un\'etichetta fra le altre: sopra e sotto la riga ci sono solo i pesi', () => {
+    expect(monta().q('.scala-kg').length).toBe(3);
+  });
+
+  it('se nessun peso lo supera il massimale sta in fondo: tacca sul bordo e scritta finisce al bordo', () => {
+    const { q } = monta();
+    expect(q('.scala-massimale')[0].classList.contains('in-fondo')).toBe(true);
+    expect(q('.scala-massimale')[0].style.left).toBe('');
+    expect(q('.scala-assi-massimale')[0].style.left).toBe('100%');
+  });
+
+  it('con un peso sopra il massimale la riga prosegue: tacca e scritta stanno al 100%, non in fondo', () => {
+    const { q } = monta([...TRAZIONI, { chiave: 'oltre', kg: 130, percento: 103, scelto: false }]);
+    // Dall'80 al 105: il 100% e' all'80 della riga.
+    expect(q('.scala-assi-massimale')[0].style.left).toBe('80%');
+    expect(q('.scala-massimale')[0].style.left).toBe('80%');
+    expect(q('.scala-massimale')[0].classList.contains('in-fondo')).toBe(false);
+    // Il peso oltre il massimale sta dopo la tacca, non sul bordo con lei.
+    expect(q('.scala-punto').map(e => e.style.left)).toContain('92%');
+    expect(q('.scala-assi span').map(e => e.textContent!.trim())).toEqual(['80%', '100% = 126 kg']);
+  });
+
+  it('senza massimale non scrive un numero inventato: resta "100% del massimale"', () => {
+    expect(monta(TRAZIONI, null).q('.scala-assi-massimale')[0].textContent!.trim()).toBe('100% del massimale');
+  });
+
+  it('il massimale si scrive come i pesi: la virgola e al mezzo chilo', () => {
+    expect(monta(TRAZIONI, 129.5).q('.scala-assi-massimale')[0].textContent!.trim()).toBe('100% = 129,5 kg');
   });
 
   it('cambiando i pesi si ridisegna', () => {

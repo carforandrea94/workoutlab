@@ -22,7 +22,7 @@ import { todayLocalISO } from '../../core/utils/date.util';
 import { MetaSlider, findClosestSlideIndex, scrollToSlide } from '../../core/utils/horizontal-slider.util';
 import { conDissolvenza } from '../../core/dissolvenza';
 import {
-  PerformedSet, oneRepMaxOf, rmTable, MAX_TRUSTED_REPS,
+  rmTable, MAX_TRUSTED_REPS,
   loadAtPercent, repsAtPercent, numeroSevero,
   esercizioFatto, caricoMassimo
 } from '../../core/utils/load-estimate.util';
@@ -34,7 +34,8 @@ import { ToastService } from '../../services/toast.service';
 import { serieDiRiscaldamento } from '../../core/utils/riscaldamento.util';
 import { conSconto, primaDelloStessoGruppo, scontoFatica } from '../../core/utils/fatica.util';
 import { PASSO_PROGRESSIONE, provaDiPiu, ripetizioniDaRaggiungere } from '../../core/utils/progressione.util';
-import { MassimaleDiOggi, massimaleDiOggi, percentualeRm, pesoDellaSerie, rigaInFuoco } from '../../core/utils/percentuale-rm.util';
+import { percentualeRm, pesoDellaSerie, rigaInFuoco } from '../../core/utils/percentuale-rm.util';
+import { coppieDellEsercizio, massimaliSettimanali } from '../../core/utils/massimale-settimanale.util';
 import { PuntoScala } from '../../core/utils/scala-carichi.util';
 import { ScalaCarichiComponent } from '../../components/scala-carichi/scala-carichi.component';
 import { scontoPausa } from '../../core/utils/pausa.util';
@@ -454,6 +455,24 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  /**
+   * Le sedute di TUTTI i giorni, da cui si ricava il massimale di ogni esercizio
+   * (vedi massimale-settimanale.util). Le ha il servizio delle spunte, che arrivando
+   * dalla scheda le ha gia' lette; si leggono adesso se mancano o se sono di prima
+   * del lunedi' (una PWA lasciata aperta: la settimana appena chiusa deve esserci
+   * tutta). Se la lettura non va, null: il massimale si ricava dalle sedute di
+   * questo giorno, che ci sono comunque.
+   */
+  private async tutteLeSedute(): Promise<readonly WorkoutSession[] | null> {
+    try {
+      const weekly = this.injector.get(WeeklyProgressService);
+      if (!weekly.caricato || !weekly.lettaQuestaSettimana()) await weekly.refresh();
+      return weekly.caricato ? weekly.sedutePiene() : null;
+    } catch {
+      return null;
+    }
+  }
+
   // Aspetta bozze/override/insight da Firestore prima di mostrare le card,
   // cosi' non compaiono prima con dati incompleti (peso pre-compilato,
   // "Ultimo", suggerimento di progressione) e poi si aggiornano di scatto.
@@ -474,8 +493,8 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
     );
 
     try {
-      const [appState, daySessions, ultimaSeduta] = await Promise.race([
-        Promise.all([this.appState.load(), this.sessions.listForDay(dayId), this.ultimaSeduta()]),
+      const [appState, daySessions, ultimaSeduta, tutte] = await Promise.race([
+        Promise.all([this.appState.load(), this.sessions.listForDay(dayId), this.ultimaSeduta(), this.tutteLeSedute()]),
         timeout
       ]);
       // Un caricamento piu' recente e' partito prima che questo si risolvesse:
@@ -486,7 +505,7 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
       this.buildExercises(appState.restOverrides);
       this.loadDraft(appState.workoutDrafts[dayId]);
       this.daySessions = daySessions.map(d => d.session);
-      this.loadInsights(daySessions);
+      this.loadInsights(daySessions, tutte);
       this.exercises.forEach(vm => this.syncActiveRow(vm));
       this.pubblicaProssima();
     } catch (e: any) {
@@ -638,14 +657,13 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
   /**
    * La correzione per l'ordine (vedi fatica.util): quanti esercizi dello
    * stesso gruppo vengono prima di questo oggi, e quanti ne venivano (fatti
-   * davvero) nella seduta da cui viene il massimale. Il gruppo di un esercizio
-   * di allora si legge dalla scheda di oggi, per nome: uno che non c'e' piu'
-   * non si sa che gruppo fosse, e non si conta.
+   * davvero) in `seduta`. Il gruppo di un esercizio di allora si legge dalla
+   * scheda, per nome: uno che non c'e' piu' non si sa che gruppo fosse, e non
+   * si conta.
    */
-  private faticaDellOrdine(vm: ExerciseVM, seduta: WorkoutSession): ExInsight['fatica'] {
+  private faticaDellOrdine(vm: ExerciseVM, seduta: WorkoutSession, gruppoDi: ReadonlyMap<string, string | undefined>): ExInsight['fatica'] {
     const gruppo = vm.ex.muscle;
     if (!gruppo) return null;
-    const gruppoDi = new Map(this.exercises.map(e => [e.ex.name, e.ex.muscle] as const));
     const oggi = primaDelloStessoGruppo(this.exercises.map(e => e.ex.muscle), this.exercises.indexOf(vm));
     const ordineAllora = seduta.exercises.filter(e => e.name === vm.ex.name || esercizioFatto(e));
     const allora = primaDelloStessoGruppo(ordineAllora.map(e => gruppoDi.get(e.name)), ordineAllora.findIndex(e => e.name === vm.ex.name));
@@ -660,77 +678,61 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
     };
   }
 
-  private loadInsights(daySessions: { id: string; session: WorkoutSession }[]): void {
-    if (daySessions.length === 0) return;
+  /** Il gruppo muscolare di ogni esercizio, per nome, in tutti i giorni: una seduta di un altro giorno si legge con la scheda intera. */
+  private gruppiPerNome(): Map<string, string | undefined> {
+    const gruppi = new Map<string, string | undefined>();
+    for (const d of this.workoutData.days ?? []) for (const e of d.ex ?? []) gruppi.set(e.name, e.muscle);
+    for (const vm of this.exercises) gruppi.set(vm.ex.name, vm.ex.muscle);
+    return gruppi;
+  }
+
+  /**
+   * Le sedute da cui si ricava il massimale: quelle di tutti i giorni, e quelle
+   * di questo giorno appena lette, che valgono piu' di una lettura di qualche
+   * minuto fa. Senza la lettura di tutte, restano quelle di questo giorno.
+   */
+  private sedutePerIlMassimale(daySessions: { id: string; session: WorkoutSession }[], tutte: readonly WorkoutSession[] | null): WorkoutSession[] {
+    const per = new Map<string, WorkoutSession>();
+    for (const s of tutte ?? []) per.set(`${s.dayId}_${s.date}`, s);
+    for (const { session: s } of daySessions) per.set(`${s.dayId}_${s.date}`, s);
+    return [...per.values()];
+  }
+
+  private loadInsights(daySessions: { id: string; session: WorkoutSession }[], tutte: readonly WorkoutSession[] | null): void {
     const sessions = daySessions.map(s => s.session);
+    // Il massimale non e' di un giorno: e' dell'esercizio, e si ricalcola a fine settimana.
+    const sedutePerMassimale = this.sedutePerIlMassimale(daySessions, tutte);
+    if (sedutePerMassimale.length === 0) return;
+    const oggi = todayLocalISO();
+    const gruppoDi = this.gruppiPerNome();
 
     this.exercises.forEach((vm) => {
       const exName = vm.ex.name;
 
-      // Il carico piu' alto di ogni seduta in cui l'esercizio e' stato fatto.
+      // Il carico piu' alto di ogni seduta di questo giorno in cui l'esercizio e' stato fatto.
       const maxLoads: number[] = [];
       let lastSessionData: { load: string | null; reps: string | null; done?: boolean; blocks?: { load: string | null; reps: string | null }[] }[] = [];
       let lastSessionDate = '';
-      /** Carico e ripetizioni della stessa serie vanno tenuti insieme: e' la
-       *  coppia, non il solo carico, a dire quanto e' stato faticoso. Divise
-       *  per sessione, perche' il massimale parla dell'ultima volta e non di
-       *  tutta la storia. Con la seduta, per sapere in che ordine e' venuto. */
-      const perSessione: { data: string; sets: PerformedSet[]; seduta: WorkoutSession }[] = [];
-      /** Le coppie lette dal primo blocco di un cluster: il foglio lo dice. */
-      const daBlocco = new WeakSet<PerformedSet>();
+      /** L'ultima seduta di questo giorno con serie vere di questo esercizio: il passo avanti guarda l'ordine di quella volta. */
+      let ultimaConSerie: WorkoutSession | null = null;
 
-      sessions.forEach(s => {
+      for (const s of sessions) {
         const sexData = s.exercises.find(e => e.name === exName);
         // Un esercizio saltato resta nella seduta salvata, e i blocchi di un
         // cluster ci finiscono coi valori proposti (il peso dell'ultima volta,
         // le ripetizioni previste): non e' una volta in cui lo si e' fatto, e
         // da li' non si legge niente. Prima diventava una stima nuova, con la
         // data di una seduta in cui l'esercizio non c'era stato.
-        if (!sexData || !esercizioFatto(sexData)) return;
+        if (!sexData || !esercizioFatto(sexData)) continue;
         const maxLoad = caricoMassimo(sexData);
         if (maxLoad > 0) maxLoads.push(maxLoad);
-        const diQuesta: PerformedSet[] = [];
-        sexData.sets.forEach(sr => {
-          // Una serie a cluster si legge dal suo PRIMO blocco: e' l'unico
-          // fatto a muscolo fresco, come una serie dritta. Dopo, la pausa di
-          // venti o trenta secondi non basta a recuperare, e i blocchi che
-          // seguono direbbero un massimale piu' basso del vero. Il carico e le
-          // ripetizioni della serie sono invece riassunti scritti per essere
-          // letti ("5+5+3", "62,5-55"), non numeri: quelli restano fuori.
-          if (sr.blocks?.length) {
-            const primo = sr.blocks[0];
-            // Un primo blocco non fatto porta i valori proposti, non quelli veri.
-            if (primo?.done === false) return;
-            const load = numeroSevero(primo?.load);
-            const reps = numeroSevero(primo?.reps);
-            if (load === null || reps === null) return;
-            const coppia = { load, reps };
-            daBlocco.add(coppia);
-            diQuesta.push(coppia);
-            return;
-          }
-          // Su un esercizio a cluster una serie senza blocchi non e' il lavoro
-          // che si fa: e' una seduta vecchia, di prima del cluster. Un 3 x 5
-          // rimasto li' diventava "massimale 3,5 kg" sotto un esercizio
-          // caricato a 30.
-          if (vm.cluster) return;
-          // Una serie non segnata come fatta non e' una serie fatta.
-          if (sr.done === false) return;
-          // E si leggono solo i numeri interi e puliti. Non basta fidarsi dei
-          // blocchi: una seduta vecchia, o salvata a meta', puo' avere il
-          // riassunto senza di loro, e parseFloat da "5+5+3" cava 5 senza
-          // battere ciglio - un numero che sembra una serie vera e non lo e'.
-          const load = numeroSevero(sr.load);
-          const reps = numeroSevero(sr.reps);
-          if (load !== null && reps !== null) diQuesta.push({ load, reps });
-        });
-        if (diQuesta.length > 0) perSessione.push({ data: s.date, sets: diQuesta, seduta: s });
+        if (coppieDellEsercizio(sexData, !!vm.cluster).length > 0) ultimaConSerie = s;
         lastSessionData = sexData.sets.map(sr => ({
           load: sr.load, reps: sr.reps, done: sr.done,
           blocks: sr.blocks?.map(b => ({ load: b.load, reps: b.reps }))
         }));
         lastSessionDate = s.date;
-      });
+      }
 
       // Da dove vengono i pesi suggeriti: serve alla riga "come il 03/10" e
       // alla prima scelta del foglio. Un cluster ha il peso nei blocchi, non
@@ -745,10 +747,8 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
         };
       }
 
-      // L'ultima seduta da cui viene il massimale, e la fatica dell'ordine
-      // rispetto a lei (vedi fatica.util).
-      const ultima = perSessione[perSessione.length - 1];
-      const fatica = ultima ? this.faticaDellOrdine(vm, ultima.seduta) : null;
+      // La fatica dell'ordine rispetto all'ultima volta di questo giorno (vedi fatica.util).
+      const faticaDelPasso = ultimaConSerie ? this.faticaDellOrdine(vm, ultimaConSerie, gruppoDi) : null;
 
       // Il passo di oggi rispetto all'ultima volta: indietro se si riparte da
       // una pausa (vedi pausa.util), avanti se quella volta sono uscite tutte
@@ -757,7 +757,7 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
       // salire. Sui cluster il peso e' dei blocchi, e la regola delle
       // ripetizioni non ha una cima da toccare: li' solo la pausa.
       const piano = vm.rows.filter(r => !r.extra);
-      const piu = vm.ultima && !vm.cluster && !this.pausa && !fatica
+      const piu = vm.ultima && !vm.cluster && !this.pausa && !faticaDelPasso
         ? provaDiPiu(lastSessionData, piano.map(r => ripetizioniDaRaggiungere(r.ripPlaceholder)))
         : null;
       vm.passo = !vm.ultima ? null : this.pausa ? 'ripresa' : piu ? 'piu' : null;
@@ -799,31 +799,35 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
         lastText = dd ? `Ultimo (${dd}): ${maxLoad > 0 ? this.kg(maxLoad) + ' kg' : '—'}` : '';
       }
 
-      // Il massimale stimato dall'ultima volta che l'esercizio e' stato fatto.
-      // Non e' una misura: e' quello che la formula ricava dalla serie migliore
-      // di quella sessione, e vale quanto vale la serie da cui viene - per
-      // questo si mostra anche quella. Il confronto con la sessione prima e'
-      // la parte che si guarda davvero: dice se si sta salendo.
+      // Il massimale dell'esercizio: quello dell'ultima settimana CHIUSA in cui e' stato
+      // fatto, la serie migliore fra quelle di tutti i giorni (vedi massimale-settimanale.util).
+      // Non e' una misura: e' quello che la formula ricava da quella serie, e vale quanto
+      // vale la serie da cui viene - per questo si mostra anche quella. Salvare una seduta
+      // o spuntare una serie non lo sposta: cambia quando una settimana finisce.
+      // Anche sui cluster: la coppia e' quella del primo blocco.
+      const settimanali = massimaliSettimanali(sedutePerMassimale, exName, !!vm.cluster, oggi);
+      const stima = settimanali[settimanali.length - 1] ?? null;
+      const prima = settimanali[settimanali.length - 2] ?? null;
+      // E la fatica dell'ordine rispetto alla seduta da cui viene.
+      const fatica = stima ? this.faticaDellOrdine(vm, stima.seduta, gruppoDi) : null;
       let oneRmText: string | null = null;
       let oneRm: ExInsight['oneRm'] = null;
-      // Anche sui cluster: la coppia e' quella del primo blocco (vedi sopra).
-      const stima = ultima ? oneRepMaxOf(ultima.sets) : null;
       if (stima) {
-        const quando = this.giornoMese(ultima.data);
-        const blocco = daBlocco.has(stima.from);
+        const quando = this.giornoMese(stima.seduta.date);
         oneRmText = `Dal massimale stimato di <b>${this.kg(stima.value)} kg</b>`
           + ` · ${this.kg(stima.from.load)} × ${stima.from.reps}`
-          + (blocco ? ' (primo blocco)' : '')
+          + (stima.primoBlocco ? ' (primo blocco)' : '')
           + (quando ? ` del ${quando}` : '');
 
-        const precedente = perSessione[perSessione.length - 2];
-        const prima = precedente ? oneRepMaxOf(precedente.sets) : null;
         let delta: number | null = null;
         if (prima) {
           delta = Math.round((stima.value - prima.value) * 2) / 2;
           if (delta !== 0) oneRmText += ` · ${delta > 0 ? '+' : '−'}${this.kg(Math.abs(delta))} kg`;
         }
-        oneRm = { value: stima.value, load: stima.from.load, reps: stima.from.reps, data: quando, delta: delta || null, blocco };
+        oneRm = {
+          value: stima.value, load: stima.from.load, reps: stima.from.reps, data: quando,
+          settimana: stima.settimana, delta: delta || null, blocco: stima.primoBlocco
+        };
       }
 
       // L'ultima volta si scrive solo se non c'e' la stima: quando c'e', la
@@ -836,8 +840,8 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
           lastText, oneRmText, oneRm,
           rmRows: stima ? rmTable(stima.value) : null,
           programLoad: this.caricoDiProgramma(stima?.value ?? 0),
-          fatica: stima ? fatica : null,
-          storiaMassimale: storiaDelMassimale(perSessione)
+          fatica,
+          storiaMassimale: storiaDelMassimale(settimanali)
         };
         vm.insightVisible = true;
       }
@@ -1695,16 +1699,10 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /**
    * Da dove partono i pesi stimati del foglio: la tabella dei massimali, il peso del programma e gli sconti
-   * per l'ordine e la pausa. Di norma e' il massimale dell'ultima volta. Se una serie di oggi lo ha superato,
-   * il massimale e' quello di oggi, e con lui tabella e programma: restare su quello di una seduta fa
-   * (17,5 kg) quando oggi si sono fatte 12 ripetizioni con 20 (29 kg) proponeva pesi che non c'entrano.
-   * Gli sconti servivano a stimare come si sta, e oggi lo si e' gia' misurato: si tolgono.
+   * per l'ordine e la pausa. Tutto dal massimale dell'esercizio, fermo per la settimana: spuntare una
+   * serie, anche una che va meglio del solito, non lo sposta (vedi massimale-settimanale.util).
    */
   private baseDelFoglio(vm: ExerciseVM) {
-    const m = this.massimaleOggi(vm);
-    if (m?.daOggi) {
-      return { rmRows: rmTable(m.value), programma: this.caricoDiProgramma(m.value), fatica: null, pausa: 0 };
-    }
     return {
       rmRows: vm.insight?.rmRows ?? null,
       programma: vm.insight?.programLoad ?? null,
@@ -1762,12 +1760,12 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /**
-   * Il massimale da cui leggere le percentuali sulla card: quello dell'ultima
-   * volta, alzato dalle serie fatte oggi (vedi percentuale-rm.util). Si
-   * ricalcola a ogni serie spuntata.
+   * Il massimale da cui leggere le percentuali sulla card e i pesi del foglio:
+   * quello dell'ultima settimana chiusa (vedi massimale-settimanale.util). Resta
+   * lo stesso per tutta la settimana, qualunque serie si salvi o si spunti.
    */
-  massimaleOggi(vm: ExerciseVM): MassimaleDiOggi | null {
-    return massimaleDiOggi(vm.insight?.oneRm?.value, vm.rows);
+  massimaleDi(vm: ExerciseVM): number | null {
+    return vm.insight?.oneRm?.value ?? null;
   }
 
   /**
@@ -1777,32 +1775,32 @@ export class SchedaDetailComponent implements OnInit, AfterViewInit, OnDestroy {
   percentualeRiga(vm: ExerciseVM, row: SerieRow): number | null {
     // Nello storico si corregge una seduta passata: il massimale di "oggi" non c'entra.
     if (this.isStorico || vm.cluster || row.blocks?.length) return null;
-    return percentualeRm(pesoDellaSerie(row), this.massimaleOggi(vm)?.value);
+    return percentualeRm(pesoDellaSerie(row), this.massimaleDi(vm));
   }
 
   /** La percentuale sul chip dell'esercizio: quella della serie aperta, o della prossima da fare. */
   percentualeInFuoco(vm: ExerciseVM): number | null {
     if (this.isStorico) return null;
     const j = rigaInFuoco(vm.rows, vm.activeRow);
-    return j < 0 ? null : percentualeRm(pesoDellaSerie(vm.rows[j]), this.massimaleOggi(vm)?.value);
+    return j < 0 ? null : percentualeRm(pesoDellaSerie(vm.rows[j]), this.massimaleDi(vm));
   }
 
   /** Il nome del bilanciere: un'icona sola non dice niente a chi non la vede. */
   etichettaMassimale(vm: ExerciseVM): string {
-    const m = this.massimaleOggi(vm);
-    if (!m) return 'Massimale: apri i pesi';
+    const m = this.massimaleDi(vm);
+    if (m === null) return 'Massimale: apri i pesi';
     const p = this.percentualeInFuoco(vm);
-    return `Massimale stimato ${this.kg(m.value)} kg` + (p !== null ? `, ${p}% sulla serie in corso` : '') + ': apri i pesi';
+    return `Massimale stimato ${this.kg(m)} kg` + (p !== null ? `, ${p}% sulla serie in corso` : '') + ': apri i pesi';
   }
 
   /** Perche' il foglio non ha un massimale da dire. */
   testoSenzaMassimale(vm: ExerciseVM): string {
-    return vm.cluster
-      ? 'Ancora nessun massimale: lo stimo dal primo blocco, appena c\'è una sessione salvata con il suo peso e le sue ripetizioni.'
-      : 'Ancora nessun massimale: lo stimo dalla prima sessione salvata con peso e ripetizioni di questo esercizio.';
+    const da = vm.cluster ? 'dal primo blocco delle serie fatte' : 'dalle serie migliori';
+    return `Ancora nessun massimale: si calcola a fine settimana, ${da} di tutti i giorni in cui fai questo esercizio. `
+      + 'Compare dal lunedì dopo la prima settimana in cui lo hai fatto.';
   }
 
-  /** "+1,5" o "−2": la differenza col massimale della volta prima, col segno. */
+  /** "+1,5" o "−2": la differenza col massimale precedente, col segno. */
   conSegno(n: number): string {
     return `${n > 0 ? '+' : '−'}${this.kg(Math.abs(n))}`;
   }

@@ -155,13 +155,14 @@ export interface ProgramLoad {
 
 export interface ExInsight {
   lastText: string;
-  /** Il massimale stimato dall'ultima sessione, gia' scritto per chi legge. */
+  /** Il massimale stimato dell'ultima settimana chiusa, gia' scritto per chi legge. */
   oneRmText: string | null;
   /** Lo stesso massimale in numeri, per il foglio del massimale: il valore, la
-   *  serie da cui viene (peso e ripetizioni), il giorno ("12/10", vuoto se non
-   *  c'e') e quanto e' cambiato dalla sessione prima (null se non c'e').
+   *  serie da cui viene (peso e ripetizioni), il giorno di quella serie ("12/10",
+   *  vuoto se non c'e'), la settimana che lo ha dato ("30 nov – 6 dic") e quanto
+   *  e' cambiato dal massimale della settimana prima (null se non c'e').
    *  `blocco` dice che la serie e' il primo blocco di un cluster. */
-  oneRm: { value: number; load: number; reps: number; data: string; delta: number | null; blocco: boolean } | null;
+  oneRm: { value: number; load: number; reps: number; data: string; settimana: string; delta: number | null; blocco: boolean } | null;
   /** Il carico per ogni numero di ripetizioni, da 1 a 15. */
   rmRows: RmRow[] | null;
   /** Il peso alla percentuale scelta per il programma. null se la percentuale
@@ -175,8 +176,8 @@ export interface ExInsight {
    */
   fatica: { percento: number; motivo: string } | null;
   /**
-   * Il massimale stimato nelle ultime sedute, dalla piu' vecchia (vedi
-   * storia-massimale.util): la linea sotto quello di oggi, nel foglio.
+   * Il massimale stimato nelle ultime settimane chiuse, dalla piu' vecchia (vedi
+   * storia-massimale.util): la linea sotto il massimale, nel foglio.
    */
   storiaMassimale: { date: string; value: number }[];
 }

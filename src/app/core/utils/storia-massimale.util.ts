@@ -1,33 +1,31 @@
-import { PerformedSet, oneRepMaxOf } from './load-estimate.util';
 import { PuntoMisura, dataBreve, dataLunga, numeroIt, uguale, variazioneIt } from './grafico-andamento.util';
 
 /**
  * Il massimale stimato nel tempo, nel foglio del carico.
  *
- * Il foglio diceva il massimale di oggi e quanto era cambiato dalla volta
- * prima: una differenza fra due sedute, che una serie storta basta a girare.
- * Le ultime sedute in fila dicono se si sta salendo davvero. Ogni punto e' il
- * massimale di una seduta, stimato come quello in testa al foglio (dalla serie
- * migliore di quella volta).
+ * Il massimale cambia una volta a settimana (vedi massimale-settimanale.util),
+ * e la differenza fra due settimane e' un numero che una settimana storta basta
+ * a girare. Le ultime settimane in fila dicono se si sta salendo davvero. Ogni
+ * punto e' il massimale di una settimana chiusa, quello che tenne in testa al
+ * foglio da quel lunedi' in poi; la data del punto e' il lunedi'.
  */
 
-/** Quante sedute si guardano: abbastanza per una tendenza, poche per stare in un foglio. */
-export const SEDUTE_STORIA = 10;
+/** Quante settimane si guardano: abbastanza per una tendenza, poche per stare in un foglio. */
+export const SETTIMANE_STORIA = 10;
 /** Sotto questi punti una linea non dice niente che la riga del foglio non dica gia'. */
 export const PUNTI_STORIA = 3;
 
-/** Le ultime sedute con un massimale stimato, dalla piu' vecchia. Le sedute arrivano dalla piu' vecchia. */
-export function storiaDelMassimale(sedute: readonly { data: string; sets: PerformedSet[] }[]): PuntoMisura[] {
+/** Le ultime settimane con un massimale, dalla piu' vecchia. Le settimane arrivano dalla piu' vecchia. */
+export function storiaDelMassimale(settimane: readonly { lunedi: string; value: number }[]): PuntoMisura[] {
   const punti: PuntoMisura[] = [];
-  for (const s of sedute) {
-    const stima = oneRepMaxOf(s.sets);
-    if (stima && /^\d{4}-\d{2}-\d{2}$/.test(s.data)) punti.push({ date: s.data, value: stima.value });
+  for (const s of settimane) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s.lunedi) && Number.isFinite(s.value)) punti.push({ date: s.lunedi, value: s.value });
   }
-  return punti.slice(-SEDUTE_STORIA);
+  return punti.slice(-SETTIMANE_STORIA);
 }
 
 export interface TestiStoria {
-  /** "Nelle ultime 10 sedute". */
+  /** "Nelle ultime 10 settimane". */
   quante: string;
   /** "+5,4 kg dal 24 ago", o "uguale al 24 ago". */
   cambio: string;
@@ -44,18 +42,18 @@ export function testiStoria(storia: readonly PuntoMisura[]): TestiStoria | null 
   const dal = dataBreve(primo.date, conAnno);
   const diff = ultimo.value - primo.value;
   return {
-    quante: `Nelle ultime ${storia.length} sedute`,
+    quante: `Nelle ultime ${storia.length} settimane`,
     cambio: uguale(diff) ? `uguale al ${dal}` : `${variazioneIt(diff)} kg dal ${dal}`,
-    descrizione: `Massimale stimato nelle ultime ${storia.length} sedute: `
-      + `da ${numeroIt(primo.value)} kg il ${dataLunga(primo.date)} a ${numeroIt(ultimo.value)} kg il ${dataLunga(ultimo.date)}`
+    descrizione: `Massimale stimato nelle ultime ${storia.length} settimane: `
+      + `da ${numeroIt(primo.value)} kg la settimana del ${dataLunga(primo.date)} a ${numeroIt(ultimo.value)} kg la settimana del ${dataLunga(ultimo.date)}`
   };
 }
 
 /**
  * Le stesse scritte quando si legge un punto solo (col dito, col mouse o con le
- * frecce): a sinistra il giorno e il massimale di quella seduta, a destra quanto
- * e' cambiato dalla prima. Come la testata di Andamento, in piccolo. Per lo
- * screen reader, il giorno per esteso.
+ * frecce): a sinistra la settimana (dal suo lunedi') e il massimale di allora, a
+ * destra quanto e' cambiato dalla prima. Come la testata di Andamento, in
+ * piccolo. Per lo screen reader, il giorno per esteso.
  */
 export function testiPunto(storia: readonly PuntoMisura[], i: number): { quando: string; cambio: string; voce: string } | null {
   const p = storia[i];
@@ -65,8 +63,8 @@ export function testiPunto(storia: readonly PuntoMisura[], i: number): { quando:
   const diff = p.value - primo.value;
   const dal = dataBreve(primo.date, conAnno);
   return {
-    quando: `${dataBreve(p.date, conAnno)} · ${numeroIt(p.value)} kg`,
-    cambio: i === 0 ? 'prima seduta' : uguale(diff) ? `uguale al ${dal}` : `${variazioneIt(diff)} kg dal ${dal}`,
-    voce: `${dataLunga(p.date)}: ${numeroIt(p.value)} kg`
+    quando: `Settimana del ${dataBreve(p.date, conAnno)} · ${numeroIt(p.value)} kg`,
+    cambio: i === 0 ? 'prima settimana' : uguale(diff) ? `uguale al ${dal}` : `${variazioneIt(diff)} kg dal ${dal}`,
+    voce: `Settimana del ${dataLunga(p.date)}: ${numeroIt(p.value)} kg`
   };
 }

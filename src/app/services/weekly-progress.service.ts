@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { WorkoutSessionsService } from './workout-sessions.service';
+import { WorkoutSession } from '../models/workout.model';
 import { todayLocalISO, mondayISO } from '../core/utils/date.util';
 
 /** Il minimo che serve per decidere se un giorno e' gia' stato fatto. */
@@ -35,6 +36,10 @@ export class WeeklyProgressService {
   /** Sedute salvate, cosi' come arrivano: e' un signal perche' l'app e'
    *  zoneless ed e' lui a garantire il ridisegno quando i dati arrivano. */
   private saved = signal<SessionMark[]>([]);
+  /** Le stesse sedute per intero, com'erano all'ultima lettura: il massimale dei carichi si calcola dalle settimane chiuse. */
+  private intere: WorkoutSession[] = [];
+  /** Il lunedi' della settimana in cui e' avvenuta l'ultima lettura riuscita. */
+  private lettaNelLunedi = '';
   private inFlight: Promise<void> | null = null;
   private letto = false;
   /** Chi vuole sapere quando le sedute sono state rilette (i promemoria). */
@@ -59,11 +64,14 @@ export class WeeklyProgressService {
         // Una seduta senza giorno o senza data non dice niente: si scarta qui,
         // cosi' chi legge piu' avanti non deve difendersi.
         const marks: SessionMark[] = [];
+        const intere: WorkoutSession[] = [];
         for (const { session } of rows) {
-          if (session?.dayId && session?.date) marks.push({ dayId: session.dayId, date: session.date });
+          if (session?.dayId && session?.date) { marks.push({ dayId: session.dayId, date: session.date }); intere.push(session); }
         }
+        this.intere = intere;
         this.saved.set(marks);
         this.letto = true;
+        this.lettaNelLunedi = mondayISO(todayLocalISO());
         for (const f of this.ascoltatori) {
           try { f(); } catch (e) { console.error('Dopo la lettura delle sedute:', e); }
         }
@@ -73,6 +81,15 @@ export class WeeklyProgressService {
       })
       .finally(() => { this.inFlight = null; });
     return this.inFlight;
+  }
+
+  /**
+   * L'ultima lettura e' di questa settimana di calendario. Una PWA lasciata aperta
+   * oltre il lunedi' ha ancora le sedute lette prima: quelle della settimana appena
+   * chiusa possono non esserci tutte, e il massimale si calcola proprio da loro.
+   */
+  lettaQuestaSettimana(): boolean {
+    return this.letto && this.lettaNelLunedi === mondayISO(todayLocalISO());
   }
 
   /** Da chiamare dopo ogni lettura riuscita delle sedute. */
@@ -89,6 +106,15 @@ export class WeeklyProgressService {
   /** Le sedute salvate, giorno e data: per le settimane di fila (vedi costanza.util). */
   sedute(): readonly SessionMark[] {
     return this.saved();
+  }
+
+  /**
+   * Le sedute salvate per intero, di tutti i giorni: da qui si calcola il massimale di ogni esercizio
+   * (vedi massimale-settimanale.util). Contano solo le settimane chiuse, che una lettura di qualche
+   * minuto fa ha gia' per intero: non serve rileggere a ogni apertura della scheda.
+   */
+  sedutePiene(): readonly WorkoutSession[] {
+    return this.intere;
   }
 
   /** La data dell'ultima seduta salvata, di qualunque giorno; null se non ce n'e' nessuna. */

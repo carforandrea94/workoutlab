@@ -45,7 +45,7 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
 
   async function monta(vista: 'list' | 'slider', sessioneAvviata = false, altraSessione = false, bozze?: unknown[],
     patchField: (...a: any[]) => Promise<void> = async () => {}, storia: unknown[] = [], loadPercent: number | null = null,
-    ultimaSeduta: string | null = null) {
+    ultimaSeduta: string | null = null, tutte: unknown[] | null = null) {
     const start = vi.fn();
     const startRestTimer = vi.fn();
     const viewMode = signal<'list' | 'slider'>(vista);
@@ -73,7 +73,12 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         } },
         { provide: WorkoutSessionsService, useValue: { listForDay: async () => storia } },
         // L'ultima seduta di qualunque giorno: decide se si riparte da una pausa.
-        { provide: WeeklyProgressService, useValue: { caricato: true, ultimaSeduta: () => ultimaSeduta, refresh: async () => {} } },
+        // Con `tutte` il servizio ha le sedute di ogni giorno, da cui viene il massimale; senza, il componente
+        // ripiega su quelle di questo giorno (e' quello che fa quando la lettura di tutte non riesce).
+        { provide: WeeklyProgressService, useValue: {
+          caricato: true, ultimaSeduta: () => ultimaSeduta, refresh: async () => {},
+          ...(tutte ? { lettaQuestaSettimana: () => true, sedutePiene: () => tutte } : {})
+        } },
         { provide: ConfirmDialogService, useValue: {} },
         { provide: ToastService, useValue: {} },
         { provide: WorkoutSessionStateService, useValue: {
@@ -620,9 +625,9 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
 
     /**
      * La percentuale del massimale sta sull'esercizio e segue le serie: il peso
-     * diviso il massimale, e il massimale sale se oggi una serie va meglio
-     * dell'ultima volta (vedi percentuale-rm.util). Con 80 x 6 l'ultima volta il
-     * massimale e' 93 kg: 80 kg e' l'86%.
+     * diviso il massimale (vedi percentuale-rm.util). Il massimale e' quello
+     * dell'ultima settimana chiusa e oggi non si muove, qualunque serie si faccia:
+     * con 80 x 6 la settimana scorsa e' 93 kg, e 80 kg e' l'86%.
      */
     describe('la percentuale del massimale sulla card', () => {
       const pct = (card: HTMLElement) => card.querySelector('button.ex-chip.rm .rm-pct')?.textContent?.trim() ?? null;
@@ -661,57 +666,56 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         c.setReps(vm, 0, 6);
 
         // Spuntata, la serie 1 resta con la sua percentuale e il chip passa alla 2 (80 kg).
-        // 85 x 6 -> massimale di oggi 98,5: 85 e' l'86%, 80 e' l'81%.
+        // Il massimale e' sempre 93, anche se 85 x 6 ne varrebbe 98,5: 85 e' il 91%, 80 l'86%.
         c.confirmSet(vm, 0);
         aggiorna();
-        expect(Array.from(card().querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['86%']);
-        expect(pct(card())).toBe('81%');
+        expect(Array.from(card().querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['91%']);
+        expect(pct(card())).toBe('86%');
       });
 
-      it('il massimale sale con una serie migliore dell\'ultima volta e le percentuali si ricalcolano', async () => {
+      it('una serie migliore dell\'ultima volta non sposta il massimale: le percentuali restano sul suo', async () => {
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia);
         const vm = c.exercises[0];
-        expect(c.massimaleOggi(vm)).toEqual({ value: 93, daOggi: null });
+        expect(c.massimaleDi(vm)).toBe(93);
 
         c.setLoad(vm, 0, 90);
         c.setReps(vm, 0, 6);
         c.confirmSet(vm, 0);
         aggiorna();
-        // 90 x 6 = 90 * 36 / 31 = 104,5
-        expect(c.massimaleOggi(vm)).toEqual({ value: 104.5, daOggi: { load: 90, reps: 6 } });
-        // La serie 2 resta a 80 kg: dall'86% (su 93) al 77% (su 104,5).
-        expect(pct(tutti('.exslide')[0])).toBe('77%');
+        // 90 x 6 varrebbe 104,5, ma il massimale cambia a fine settimana: resta 93.
+        expect(c.massimaleDi(vm)).toBe(93);
+        // La serie chiusa e' al 97% (90 su 93: sopra l'86% di prima, perche' il peso e' salito); la 2, a 80 kg, resta all'86%.
+        expect(Array.from(tutti('.exslide')[0].querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['97%']);
+        expect(pct(tutti('.exslide')[0])).toBe('86%');
         expect(tutti('.exslide')[0].querySelector('button.ex-chip.rm')!.getAttribute('aria-label'))
-          .toBe('Massimale stimato 104,5 kg, 77% sulla serie in corso: apri i pesi');
+          .toBe('Massimale stimato 93 kg, 86% sulla serie in corso: apri i pesi');
       });
 
-      it('una serie piu\' leggera non abbassa il massimale', async () => {
+      it('una serie piu\' leggera non lo abbassa, e nemmeno lo muove', async () => {
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia);
         const vm = c.exercises[0];
         c.setLoad(vm, 0, 60);
         c.setReps(vm, 0, 6);
         c.confirmSet(vm, 0);
         aggiorna();
-        // 60 x 6 = 69,5: sotto i 93 dell'ultima volta
-        expect(c.massimaleOggi(vm)).toEqual({ value: 93, daOggi: null });
+        expect(c.massimaleDi(vm)).toBe(93);
         // 80 kg sulla serie 2: sempre l'86%.
         expect(pct(tutti('.exslide')[0])).toBe('86%');
       });
 
-      it('senza storia il massimale nasce dalla prima serie fatta oggi, e da quel momento ci sono le percentuali', async () => {
+      it('senza storia non c\'e\' un massimale nemmeno dopo la prima serie: arriva con la settimana chiusa', async () => {
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia);
         const vm = c.exercises[1];
-        expect(c.massimaleOggi(vm)).toBeNull();
+        expect(c.massimaleDi(vm)).toBeNull();
         c.setLoad(vm, 0, 60);
         c.setReps(vm, 0, 8);
         c.confirmSet(vm, 0);
         aggiorna();
-        // 60 x 8 = 60 * 36 / 29 = 74,5; la serie 2 non ha ancora un peso: niente numero.
-        expect(c.massimaleOggi(vm)).toEqual({ value: 74.5, daOggi: { load: 60, reps: 8 } });
+        expect(c.massimaleDi(vm)).toBeNull();
         const card = tutti('.exslide')[1];
-        expect(Array.from(card.querySelectorAll('.setline-pct')).map(e => e.firstChild!.textContent!.trim())).toEqual(['81%']);
+        expect(card.querySelectorAll('.setline-pct').length).toBe(0);
         expect(pct(card)).toBeNull();
-        expect(card.querySelector('button.ex-chip.rm')!.getAttribute('aria-label')).toBe('Massimale stimato 74,5 kg: apri i pesi');
+        expect(card.querySelector('button.ex-chip.rm')!.getAttribute('aria-label')).toBe('Massimale: apri i pesi');
       });
 
       // Su un cluster il peso e' dei blocchi e ognuno ha il suo: la tabella e le righe non portano una
@@ -734,7 +738,7 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         expect(c.percentualeInFuoco(vm)).toBe(63);
       });
 
-      it('nel foglio l\'intestazione e\' il massimale di oggi, con la serie da cui viene, solo quando e\' salito', async () => {
+      it('nel foglio l\'intestazione e\' il massimale dell\'ultima settimana chiusa, e le serie di oggi non lo cambiano', async () => {
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia);
         let f = await apri(tutti('.exslide')[0], aggiorna);
         expect(pulito(f.querySelector('.massimale-kg'))).toBe('93 kg');
@@ -750,19 +754,19 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         c.foglioCaricoAperto = true;
         aggiorna();
         f = foglio()!;
-        // 90 x 6 = 104,5: il massimale e' quello di oggi, e dice da dove viene e com'era l'ultima volta.
-        expect(pulito(f.querySelector('.massimale-kg'))).toBe('104,5 kg');
-        expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 90 × 6 di oggi · l\'ultima volta 93 kg');
-        // La riga "Oggi ..." di prima non serve piu': e' l'intestazione.
+        // 90 x 6 varrebbe 104,5: il foglio dice ancora 93, da dove viene e che si aggiorna a fine settimana.
+        expect(pulito(f.querySelector('.massimale-kg'))).toBe('93 kg');
+        expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 80 × 6 del 03/10 · +6 kg sul massimale precedente');
         expect(f.querySelector('.massimale-oggi')).toBeNull();
       });
 
       /**
        * "Ho fatto 12 ripetizioni con 20 kg: come fa a essere 17 il mio massimale?" Alzate a 90: l'ultima volta 12 x 12
-       * (17,5 kg), la volta prima 14 x 12 (20 kg), oggi 20 x 12. Il foglio intestava il 17,5 e proponeva pesi
-       * (15 kg dal programma, 14,5 da "Prova di piu'") calcolati su quello, con "Oggi 29 kg" in una riga a parte.
+       * (17,5 kg), la volta prima 14 x 12 (20 kg), oggi 20 x 12. Il massimale non e' quello di oggi: cambia a fine
+       * settimana (vedi massimale-settimanale.util), e fino ad allora il foglio dice 17,5 e propone pesi calcolati
+       * su quello, qualunque serie si faccia oggi. 20 x 12 entra nel massimale quando la settimana si chiude.
        */
-      describe('con un massimale di oggi molto sopra l\'ultima volta (Alzate a 90)', () => {
+      describe('con una serie di oggi molto sopra l\'ultima volta (Alzate a 90)', () => {
         // Un esercizio di un muscolo che oggi non ha altri esercizi prima di lui: niente sconto per l'ordine
         // (Croci verrebbe dopo la panca, e lo sconto toglierebbe "Prova di piu'").
         const alzate = [
@@ -793,43 +797,44 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
           return { ...m, vm };
         }
 
-        it('prima di oggi il foglio dice 17,5, com\'era', async () => {
+        it('il foglio dice 17,5, da quale serie viene e che e\' sceso rispetto al massimale prima', async () => {
           const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
           const f = await apri(tutti('.exslide')[2], aggiorna);
           expect(pulito(f.querySelector('.massimale-kg'))).toBe('17,5 kg');
-          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 12 × 12 del 07/11 · −2,5 kg dalla volta prima');
+          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 12 × 12 del 07/11 · −2,5 kg sul massimale precedente');
         });
 
-        it('dopo 20 x 12 il massimale e\' 29, e dice da quale serie e com\'era l\'ultima volta', async () => {
-          const { vm, c, tutti, aggiorna } = await conVentiPerDodici();
-          const f = await apriPer(c, vm, aggiorna);
-          expect(pulito(f.querySelector('.massimale-kg'))).toBe('29 kg');
-          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 20 × 12 di oggi · l\'ultima volta 17,5 kg');
-          // E la scala ha in fondo lo stesso 29.
-          expect(pulito(f.querySelector('.scala-kg-massimale'))).toBe('29');
-          expect(tutti('.exslide').length).toBeGreaterThan(0);
-        });
-
-        it('i pesi stimati e le percentuali partono dal 29: 12 ripetizioni sono 20 kg, il programma all\'85% e\' 24,5', async () => {
+        it('dopo 20 x 12 oggi il massimale resta 17,5: cambia a fine settimana, non adesso', async () => {
           const { vm, c, aggiorna } = await conVentiPerDodici();
+          expect(c.massimaleDi(vm)).toBe(17.5);
           const f = await apriPer(c, vm, aggiorna);
-          // Dal piu' pesante: programma 24,5 (84% di 29, circa 7 rip.), per 12 rip. 20 (69%), "prova di piu'" 14,5 (50%), ultima volta 12 (41%).
-          expect(titoli(f)).toEqual([
-            ['Dal programma, 85%', '24,5 kg', '84% · circa 7 rip.'],
-            ['Per 12 ripetizioni', '20 kg', '69% · circa 12 rip.'],
-            ['Prova di più', '14,5 kg', '50% · circa 19 rip.'],
-            ['Come l\'ultima volta', '12 kg', '41% · circa 22 rip.']
-          ]);
+          expect(pulito(f.querySelector('.massimale-kg'))).toBe('17,5 kg');
+          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 12 × 12 del 07/11 · −2,5 kg sul massimale precedente');
+          // E la scala ha sotto la tacca lo stesso 17,5.
+          expect(pulito(f.querySelector('.scala-assi-massimale'))).toBe('100% = 17,5 kg');
         });
 
-        it('sulla card la percentuale e\' la stessa del foglio: la serie 2 a 20 kg e\' il 69%', async () => {
+        it('la tabella dei pesi e il programma restano quelli del 17,5, con o senza 20 x 12 oggi', async () => {
+          const { c, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
+          const vm = c.exercises[2];
+          const prima = JSON.parse(JSON.stringify(vm.insight));
+          expect(prima.rmRows[0].load).toBe(17.5);
+          expect(prima.programLoad).toMatchObject({ percent: 85 });
+
+          c.setReps(vm, 1, 12);
+          c.setLoad(vm, 0, 20); c.setReps(vm, 0, 12); c.confirmSet(vm, 0);
+          aggiorna();
+          expect(JSON.parse(JSON.stringify(vm.insight))).toEqual(prima);
+        });
+
+        it('sulla card 20 kg sono il 114% del massimale: sopra il cento lo dice com\'e\'', async () => {
           const { vm, c, tutti, aggiorna } = await conVentiPerDodici();
           c.setLoad(vm, 1, 20);
           aggiorna();
-          expect(tutti('.exslide')[2].querySelector('button.ex-chip.rm .rm-pct')!.textContent!.trim()).toBe('69%');
+          expect(tutti('.exslide')[2].querySelector('button.ex-chip.rm .rm-pct')!.textContent!.trim()).toBe('114%');
         });
 
-        it('senza una serie di oggi sopra l\'ultima volta non cambia niente: la tabella e il programma restano quelli di prima', async () => {
+        it('una serie sotto l\'ultima volta non cambia niente: la tabella e il programma restano quelli di prima', async () => {
           const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
           const vm = c.exercises[2];
           // 10 x 12 = 14,5: sotto il 17,5 dell'ultima volta
@@ -837,26 +842,35 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
           c.setReps(vm, 0, 12);
           c.confirmSet(vm, 0);
           aggiorna();
-          expect(c.massimaleOggi(vm)).toEqual({ value: 17.5, daOggi: null });
+          expect(c.massimaleDi(vm)).toBe(17.5);
           const f = await apriPer(c, vm, aggiorna);
           expect(pulito(f.querySelector('.massimale-kg'))).toBe('17,5 kg');
           expect(titoli(f).map(r => r[0])).toContain('Dal programma, 85%');
           expect(tutti('.exslide').length).toBeGreaterThan(0);
         });
 
-        it('senza storia, fatta la prima serie il foglio ha un massimale e i suoi pesi', async () => {
+        it('senza storia, fatta la prima serie il foglio non ha ancora un massimale e dice quando arriva', async () => {
           const { c, vm, aggiorna } = await conVentiPerDodici([]);
+          expect(c.massimaleDi(vm)).toBeNull();
           const f = await apriPer(c, vm, aggiorna);
-          expect(f.querySelector('.massimale-vuoto')).toBeNull();
+          expect(f.querySelector('.massimale-kg')).toBeNull();
+          expect(pulito(f.querySelector('.massimale-vuoto'))).toContain('si calcola a fine settimana');
+          expect(titoli(f)).toEqual([]);
+        });
+
+        it('chiusa la settimana la stessa serie conta: 20 x 12 fatta la settimana scorsa da 29, e il cambio col 17,5 di prima', async () => {
+          const chiusa = [...alzate, { id: 'a2', session: { date: '2026-11-28', exercises: [{ name: 'Dip', sets: [{ load: '20', reps: '12' }, { load: '20', reps: '12' }] }] } }];
+          const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, chiusa, 85);
+          expect(c.massimaleDi(c.exercises[2])).toBe(29);
+          const f = await apri(tutti('.exslide')[2], aggiorna);
           expect(pulito(f.querySelector('.massimale-kg'))).toBe('29 kg');
-          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 20 × 12 di oggi');
-          expect(titoli(f).map(r => r[0])).toEqual(['Dal programma, 85%', 'Per 12 ripetizioni']);
+          expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 20 × 12 del 28/11 · +11,5 kg sul massimale precedente');
         });
 
         /**
          * Che peso usare per restare alla percentuale di lavoro (85%) a 6, 8, 10, 12 e 15 ripetizioni: l'85% del peso
-         * con cui si fanno al massimo quelle ripetizioni. Con il massimale di oggi, 29 kg, sono i numeri dello
-         * screenshot: 21, 20, 18,5, 17 e 15.
+         * con cui si fanno al massimo quelle ripetizioni. Il massimale e' quello dell'ultima settimana chiusa,
+         * 17,5 kg: 13, 12, 11, 10,5 e 9, con o senza le serie di oggi.
          */
         describe('il peso di lavoro a ripetizioni diverse', () => {
           const righe = (f: HTMLElement) => Array.from(f.querySelectorAll('ion-list.rip-pesi ion-item.rip-peso'));
@@ -866,20 +880,21 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
           const titoloSezione = (f: HTMLElement) =>
             pulito(Array.from(f.querySelectorAll('.scelta-gruppo')).find(e => pulito(e).startsWith('Peso di lavoro')));
 
-          it('con 20 x 12 oggi (massimale 29) dice 21, 20, 18,5, 17 e 15 chili, con la percentuale del massimale', async () => {
+          it('con 20 x 12 oggi il massimale resta 17,5 e dice 13, 12, 11, 10,5 e 9 chili, con la percentuale del massimale', async () => {
             const { vm, c, aggiorna } = await conVentiPerDodici();
             const f = await apriPer(c, vm, aggiorna);
             expect(titoloSezione(f)).toBe('Peso di lavoro · 85%');
-            expect(lette(f)).toEqual([
-              ['6 ripetizioni', '21 kg', '72% del massimale'],
-              ['8 ripetizioni', '20 kg', '69% del massimale'],
-              ['10 ripetizioni', '18,5 kg', '64% del massimale'],
-              ['12 ripetizioni', '17 kg', '59% del massimale'],
-              ['15 ripetizioni', '15 kg', '52% del massimale']
+            expect(lette(f).map(r => [r[0], r[1]])).toEqual([
+              ['6 ripetizioni', '13 kg'],
+              ['8 ripetizioni', '12 kg'],
+              ['10 ripetizioni', '11 kg'],
+              ['12 ripetizioni', '10,5 kg'],
+              ['15 ripetizioni', '9 kg']
             ]);
+            expect(lette(f).every(r => /^\d+% del massimale$/.test(r[2]))).toBe(true);
           });
 
-          it('prima di oggi parte dal 17,5 dell\'ultima volta: 13, 12, 11, 10,5 e 9 chili', async () => {
+          it('prima di oggi parte dallo stesso 17,5: 13, 12, 11, 10,5 e 9 chili', async () => {
             const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, alzate, 85);
             const f = await apri(tutti('.exslide')[2], aggiorna);
             expect(lette(f).map(r => r[1])).toEqual(['13 kg', '12 kg', '11 kg', '10,5 kg', '9 kg']);
@@ -922,7 +937,7 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
             expect(pulito(dodici.querySelector('.carico-titolo'))).toBe('12 ripetizioni');
             dodici.click();
             aggiorna();
-            expect(parseFloat(String(vm.rows[1].load).replace(',', '.'))).toBe(17);
+            expect(parseFloat(String(vm.rows[1].load).replace(',', '.'))).toBe(10.5);
             expect(c.foglioCaricoAperto).toBe(false);
           });
 
@@ -981,7 +996,7 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         });
       });
 
-      it('dopo una pausa, una serie di oggi sopra l\'ultima volta toglie "Per ripartire" e lo sconto: oggi si e\' gia\' misurato', async () => {
+      it('dopo una pausa, una serie di oggi sopra l\'ultima volta non toglie "Per ripartire": il massimale non si e\' mosso e lo sconto resta', async () => {
         const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia, null, addDaysISO(todayLocalISO(), -9));
         expect(c.pausa).toBe(5);
         const vm = c.exercises[0];
@@ -991,7 +1006,7 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         expect(Array.from(f.querySelectorAll('.carico-dettaglio')).some(d => pulito(d).includes('per ripartire'))).toBe(true);
         c.caricoChiuso();
 
-        // 90 x 6 = 104,5: sopra i 93 dell'ultima volta
+        // 90 x 6 = 104,5: sopra i 93 dell'ultima volta, ma il massimale resta 93 fino a fine settimana
         c.setLoad(vm, 0, 90);
         c.setReps(vm, 0, 6);
         c.confirmSet(vm, 0);
@@ -1002,11 +1017,11 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         await vi.waitFor(() => expect(foglio()).not.toBeNull());
         aggiorna();
         f = foglio()!;
-        expect(titolo(f)).not.toContain('Per ripartire');
-        expect(Array.from(f.querySelectorAll('.carico-dettaglio')).some(d => pulito(d).includes('per ripartire'))).toBe(false);
+        expect(titolo(f)).toContain('Per ripartire');
+        expect(Array.from(f.querySelectorAll('.carico-dettaglio')).some(d => pulito(d).includes('per ripartire'))).toBe(true);
       });
 
-      it('con una serie di oggi sopra l\'ultima volta gli sconti per l\'ordine non servono piu\': il massimale e\' misurato', async () => {
+      it('con una serie di oggi sopra l\'ultima volta gli sconti per l\'ordine restano: il massimale non e\' cambiato', async () => {
         const allora = [{ id: 's1', session: { date: '2026-10-03', exercises: [
           { name: 'Croci', sets: [{ load: '20', reps: '10', done: true }] },
           { name: 'Panca piana', sets: [{ load: '80', reps: '6', done: true }] }
@@ -1017,18 +1032,19 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
         expect(f.querySelector('.massimale-fatica')).not.toBeNull();
         c.caricoChiuso();
 
-        // 30 x 10 = 40: sopra i 26,5 dell'ultima volta
+        // 30 x 10 = 40: sopra i 26,5 dell'ultima volta, ma il massimale e' quello della settimana chiusa
         c.setLoad(vm, 0, 30);
         c.setReps(vm, 0, 10);
         c.confirmSet(vm, 0);
         aggiorna();
+        expect(c.massimaleDi(vm)).toBe(26.5);
         c.foglioCarico = { vm, serie: vm.activeRow };
         c.foglioCaricoAperto = true;
         aggiorna();
         f = foglio()!;
-        expect(f.querySelector('.massimale-fatica')).toBeNull();
+        expect(f.querySelector('.massimale-fatica')).not.toBeNull();
         const per = Array.from(f.querySelectorAll('ion-item.scelta-opt')).find(v => pulito(v.querySelector('.carico-titolo')).startsWith('Per '))!;
-        expect(pulito(per.querySelector('.carico-dettaglio'))).not.toContain('per l\'ordine');
+        expect(pulito(per.querySelector('.carico-dettaglio'))).toContain('per l\'ordine');
       });
 
     });
@@ -1046,32 +1062,35 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       expect(pulito(f.querySelector('.massimale-kg'))).toBe('93 kg');
       // Il numero grande dice cos'e': il massimale per una ripetizione, non un peso da usare.
       expect(pulito(f.querySelector('.massimale-titolo'))).toBe('Massimale per 1 ripetizione');
-      expect(pulito(f.querySelector('.massimale-da'))).toBe('Una stima, non un peso da caricare. Da 80 × 6 del 03/10 · +6 kg dalla volta prima');
+      expect(Array.from(f.querySelectorAll('.massimale-da')).map(pulito)).toEqual([
+        'Una stima, non un peso da caricare. Da 80 × 6 del 03/10 · +6 kg sul massimale precedente',
+        'Calcolato sulla settimana 28 set – 4 ott, fra tutti i giorni di allenamento. Si aggiorna a fine settimana.'
+      ]);
     });
 
-    it('con due sedute niente linea: la riga sopra dice gia\' la differenza', async () => {
+    it('con due settimane niente linea: la riga sopra dice gia\' la differenza', async () => {
       const { tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, storia);
       const f = await apri(tutti('.exslide')[0], aggiorna);
       expect(f.querySelector('app-storia-massimale')).toBeNull();
     });
 
-    it('da tre sedute, sotto il massimale la sua linea nelle ultime sedute', async () => {
+    it('da tre settimane, sotto il massimale la sua linea nelle ultime settimane', async () => {
       const lunga = [
         { id: 'sa', session: { date: '2026-09-19', exercises: [{ name: 'Panca piana', sets: [{ load: '70', reps: '6' }] }] } },
         ...storia
       ];
       const { c, tutti, aggiorna } = await monta('slider', true, false, undefined, undefined, lunga);
       expect(c.exercises[0].insight!.storiaMassimale).toEqual([
-        { date: '2026-09-19', value: 81.5 }, { date: '2026-09-26', value: 87 }, { date: '2026-10-03', value: 93 }
+        { date: '2026-09-14', value: 81.5 }, { date: '2026-09-21', value: 87 }, { date: '2026-09-28', value: 93 }
       ]);
       const f = await apri(tutti('.exslide')[0], aggiorna);
       const storiaEl = f.querySelector('.massimale app-storia-massimale')!;
-      expect(Array.from(storiaEl.querySelectorAll('.storia-cap span')).map(pulito)).toEqual(['Nelle ultime 3 sedute', '+11,5 kg dal 19 set']);
-      // Per chi non vede il disegno e' un cursore: la descrizione e, sotto le dita o le frecce, una seduta per volta.
+      expect(Array.from(storiaEl.querySelectorAll('.storia-cap span')).map(pulito)).toEqual(['Nelle ultime 3 settimane', '+11,5 kg dal 14 set']);
+      // Per chi non vede il disegno e' un cursore: la descrizione e, sotto le dita o le frecce, una settimana per volta.
       const piano = storiaEl.querySelector('.storia-piano')!;
       expect(piano.getAttribute('role')).toBe('slider');
-      expect(piano.getAttribute('aria-label')).toBe('Massimale stimato nelle ultime 3 sedute: da 81,5 kg il 19 settembre 2026 a 93 kg il 3 ottobre 2026');
-      expect(piano.getAttribute('aria-valuetext')).toBe('3 ottobre 2026: 93 kg');
+      expect(piano.getAttribute('aria-label')).toBe('Massimale stimato nelle ultime 3 settimane: da 81,5 kg la settimana del 14 settembre 2026 a 93 kg la settimana del 28 settembre 2026');
+      expect(piano.getAttribute('aria-valuetext')).toBe('Settimana del 28 settembre 2026: 93 kg');
     });
 
     it('sotto, i pesi della serie in corso, con la percentuale; la spunta e\' sul peso nella ruota', async () => {
@@ -1105,9 +1124,8 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       const scala = f.querySelector('app-scala-carichi .scala-carichi')!;
       expect(scala).not.toBeNull();
       expect(Array.from(scala.querySelectorAll('.scala-punto')).length).toBe(3);
-      expect(Array.from(scala.querySelectorAll('.scala-kg:not(.scala-kg-massimale)')).map(pulito)).toEqual(['70', '79', '80']);
-      expect(pulito(scala.querySelector('.scala-kg-massimale'))).toBe('93');
-      expect(Array.from(scala.querySelectorAll('.scala-assi span')).map(pulito)).toEqual(['75%', '100% del massimale']);
+      expect(Array.from(scala.querySelectorAll('.scala-kg')).map(pulito)).toEqual(['70', '79', '80']);
+      expect(Array.from(scala.querySelectorAll('.scala-assi span')).map(pulito)).toEqual(['75%', '100% = 93 kg']);
       // Il peso nella ruota e' quello dell'ultima volta (80).
       expect(pulito(scala.querySelector('.scala-kg.scelto'))).toBe('80');
       // Sta fra il titolo del gruppo e le righe.
@@ -1202,14 +1220,16 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       const { tutti, aggiorna } = await monta('slider', true);
       const f = await apri(tutti('.exslide')[0], aggiorna);
       expect(f.querySelector('.massimale')).toBeNull();
-      expect(pulito(f.querySelector('.massimale-vuoto'))).toBe('Ancora nessun massimale: lo stimo dalla prima sessione salvata con peso e ripetizioni di questo esercizio.');
+      expect(pulito(f.querySelector('.massimale-vuoto'))).toBe(
+        'Ancora nessun massimale: si calcola a fine settimana, dalle serie migliori di tutti i giorni in cui fai questo esercizio. '
+        + 'Compare dal lunedì dopo la prima settimana in cui lo hai fatto.');
       expect(f.querySelector('.scelta-gruppo')).toBeNull();
     });
 
-    it('su un esercizio a cluster, senza stima, dice che la fara\' dal primo blocco', async () => {
+    it('su un esercizio a cluster, senza stima, dice che la fara\' dal primo blocco, a fine settimana', async () => {
       const { c } = await monta('slider', true);
       const vm = { ...c.exercises[0], cluster: { blocks: [5, 5], restSec: 20, end: 'fixed' } } as any;
-      expect(c.testoSenzaMassimale(vm)).toContain('lo stimo dal primo blocco');
+      expect(c.testoSenzaMassimale(vm)).toContain('dal primo blocco delle serie fatte');
       expect(c.testoSenzaMassimale(c.exercises[0])).toContain('Ancora nessun massimale');
     });
 
@@ -1229,8 +1249,8 @@ describe('SchedaDetailComponent — accessibilita\' delle testate (disegno vero)
       c.exercises[0].activeRow = null;
       aggiorna();
       const f = await apri(tutti('.exslide')[0], aggiorna);
-      // Tutte fatte ai pesi e alle ripetizioni del piano (80 x 10): il massimale e' quello di oggi, 106,5, non i 93 di prima.
-      expect(pulito(f.querySelector('.massimale-kg'))).toBe('106,5 kg');
+      // Tutte fatte ai pesi e alle ripetizioni del piano (80 x 10 varrebbe 106,5): il massimale resta i 93 della settimana chiusa.
+      expect(pulito(f.querySelector('.massimale-kg'))).toBe('93 kg');
       expect(f.querySelector('.scelta-gruppo')).toBeNull();
       expect(c.foglioCarico!.serie).toBeNull();
       expect(c.opzioniDelFoglio(c.foglioCarico!)).toEqual([]);
@@ -1551,7 +1571,7 @@ describe('SchedaDetailComponent — il resoconto nella pagina (disegno vero)', (
     expect(tutti('.azioni-seduta').length).toBe(1);
   });
 
-  it('nello storico le serie non portano la percentuale: il massimale di oggi non c\'entra con una seduta passata', async () => {
+  it('nello storico le serie non portano la percentuale: il massimale della scheda non c\'entra con una seduta passata', async () => {
     const { c, tutti, aggiorna } = await monta(true);
     c.mostraVistaStorico('serie');
     aggiorna();
