@@ -32,6 +32,8 @@ export interface ConsiglioDieta {
   oggiB: string;
   /** "Domani e' riposo: Giorno OFF.", o null se non si sa. */
   domani: string | null;
+  /** Il mese non ha allenamenti in calendario: l'invito a sceglierli. */
+  invito: string | null;
 }
 
 @Component({
@@ -144,8 +146,8 @@ export class DietaComponent implements OnInit {
   //
   // Nell'ON/OFF i piani sono alternative e il giorno lo sceglie chi mangia. Col
   // calendario l'app sa se oggi ci si allena: indica il piano dell'allenamento o
-  // quello del riposo, come la ciclica indica il piano di oggi. Se il mese non e'
-  // pianificato non indica niente (non si sa), e invita a farlo.
+  // quello del riposo, come la ciclica indica il piano di oggi. Se il mese non ha
+  // allenamenti in calendario indica sempre quello del riposo, e invita a sceglierli.
 
   /** Le date con una seduta salvata. */
   private fatti(): Set<string> {
@@ -161,7 +163,7 @@ export class DietaComponent implements OnInit {
     return this.workoutData.days.find(d => d.id === dayId)?.label ?? 'allenamento';
   }
 
-  /** Quale piano seguire oggi, e perche'. Null nella ciclica, senza calendario per il mese, o senza un piano per quel tipo di giorno. */
+  /** Quale piano seguire oggi, e perche'. Null nella ciclica o senza un piano per quel tipo di giorno. */
   consiglio(): ConsiglioDieta | null {
     if (this.ciclica || this.cards.length === 0) return null;
     const piano = this.calendario.piano(), oggi = this.giorno.oggi(), fatti = this.fatti();
@@ -171,31 +173,27 @@ export class DietaComponent implements OnInit {
     const nome = (tipo: 'allenamento' | 'riposo') => this.cards.find(c => c.plan.id === piani[tipo])?.plan.name ?? null;
     const pianoOggi = this.cards.find(c => c.plan.id === piani[t.tipo])?.plan;
     if (!pianoOggi) return null;
+    const senzaCalendario = t.motivo === 'senza-calendario';
     const oggiA = t.motivo === 'in-programma' ? `Oggi ti alleni (${this.nomeAllenamento(t.dayId)}): segui `
       : t.motivo === 'fuori-programma' ? 'Oggi ti sei allenato: segui '
+      : senzaCalendario ? 'Questo mese non ha allenamenti in calendario: segui '
       : 'Oggi è riposo: segui ';
+    // Domani lo si dice solo se il calendario lo sa: un mese vuoto non sa niente di domani.
     const d = tipoDelGiorno(piano, domaniDi(oggi), fatti);
-    const pianoDomani = d ? nome(d.tipo) : null;
+    const pianoDomani = d && d.motivo !== 'senza-calendario' ? nome(d.tipo) : null;
     const domani = d && pianoDomani
       ? (d.tipo === 'allenamento' ? `Domani ti alleni (${this.nomeAllenamento(d.dayId)}): ${pianoDomani}.` : `Domani è riposo: ${pianoDomani}.`)
       : null;
-    return { pianoId: pianoOggi.id, oggiA, piano: pianoOggi.name, oggiB: '.', domani };
+    const pianoAllenamento = nome('allenamento');
+    const invito = senzaCalendario
+      ? `Scegli nel calendario i giorni in cui ti alleni: qui vedrai quando seguire ${pianoAllenamento ?? 'il piano dell\'allenamento'}.`
+      : null;
+    return { pianoId: pianoOggi.id, oggiA, piano: pianoOggi.name, oggiB: '.', domani, invito };
   }
 
   /** Questo piano e' quello che il calendario consiglia oggi. */
   consigliato(card: DietPlanCard): boolean {
     return this.consiglio()?.pianoId === card.plan.id;
-  }
-
-  /**
-   * Con un piano per l'allenamento e uno per il riposo ma nessun consiglio, il
-   * mese non e' pianificato (con entrambi i piani il consiglio c'e' sempre, nei
-   * mesi pianificati): la Dieta non sa cosa dire, lo dice, e porta al calendario.
-   */
-  get invitoCalendario(): boolean {
-    if (this.ciclica || this.cards.length === 0 || this.consiglio()) return false;
-    const p = this.pianiGiorni();
-    return !!p.allenamento && !!p.riposo;
   }
 
   /** La riga sotto i piani: cosa tocca domani, quando comincia il ciclo, o cosa manca. */

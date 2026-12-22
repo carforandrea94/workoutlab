@@ -9,9 +9,11 @@ import { addDaysISO } from './week-history.util';
  * dei giorni sono posizionali: se il coach riordina la scheda, una data punta al
  * nuovo allenamento in quella posizione, come per le bozze e le sedute.
  *
- * Un mese e' "pianificato" quando ha almeno un allenamento: da li' in poi i suoi
- * giorni senza voce sono riposo davvero, e la dieta puo' dire quale piano
- * seguire. In un mese mai toccato non si sa niente, e non si inventa.
+ * Un mese e' "pianificato" quando ha almeno un allenamento. Per la dieta un
+ * giorno senza voce e' sempre di riposo: in un mese pianificato perche' lo si e'
+ * deciso, in uno mai toccato perche' non c'e' altro da dire, e il piano del
+ * riposo e' quello che non si sbaglia. La Dieta lo dice, e invita a scegliere i
+ * giorni in cui ci si allena.
  *
  * Si cambia da oggi in avanti: il passato e' storia, lo dicono le sedute salvate.
  */
@@ -183,18 +185,23 @@ export interface TipoDelGiorno {
   tipo: TipoGiorno;
   /** L'allenamento in programma, se c'e'. */
   dayId: string | null;
-  /** Perche': in programma, riposo, o ci si e' allenati senza programma. */
-  motivo: 'in-programma' | 'riposo' | 'fuori-programma';
+  /**
+   * Perche': in programma, riposo, ci si e' allenati senza programma, o il mese
+   * non ha allenamenti in calendario (e allora e' riposo).
+   */
+  motivo: 'in-programma' | 'riposo' | 'fuori-programma' | 'senza-calendario';
 }
 
 /**
  * Se il giorno e' di allenamento o di riposo, per dire alla dieta quale piano
- * seguire. Null quando il mese non e' pianificato: senza calendario l'app non
- * puo' saperlo, e un consiglio tirato a indovinare e' peggio di nessuno.
- * Una seduta salvata in un giorno di riposo lo fa diventare di allenamento.
+ * seguire. Un mese senza allenamenti in calendario e' tutto di riposo, anche con
+ * una seduta salvata: senza calendario conta solo quello. In un mese
+ * pianificato, invece, una seduta salvata in un giorno di riposo lo fa diventare
+ * di allenamento.
  */
 export function tipoDelGiorno(cal: Calendario, data: string, fatti: ReadonlySet<string>): TipoDelGiorno | null {
-  if (!dataValida(data) || !pianificato(cal, meseDi(data))) return null;
+  if (!dataValida(data)) return null;
+  if (!pianificato(cal, meseDi(data))) return { tipo: 'riposo', dayId: null, motivo: 'senza-calendario' };
   const dayId = cal[data];
   if (dayId) return { tipo: 'allenamento', dayId, motivo: 'in-programma' };
   if (fatti.has(data)) return { tipo: 'allenamento', dayId: null, motivo: 'fuori-programma' };

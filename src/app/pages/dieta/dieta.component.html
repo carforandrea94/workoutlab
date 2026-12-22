@@ -65,9 +65,8 @@
       </ion-list>
       <p class="nota-sotto ciclo-nota" *ngIf="notaCiclo() as nota">{{ nota }}</p>
       <!-- ON/OFF: il calendario dice se oggi ci si allena, e quindi quale piano seguire. -->
-      <p class="nota-sotto consiglio-nota" *ngIf="consiglio() as c">{{ c.oggiA }}<strong>{{ c.piano }}</strong>{{ c.oggiB }}<ng-container *ngIf="c.domani"><br>{{ c.domani }}</ng-container></p>
-      <p class="nota-sotto consiglio-nota" *ngIf="invitoCalendario">Scegli nel calendario i giorni in cui ti alleni: qui vedrai quale piano seguire ogni giorno.</p>
-      <ion-button *ngIf="consiglio() || invitoCalendario" fill="clear" class="apri-calendario" (click)="foglioAperto.set(true)">Apri il calendario</ion-button>
+      <p class="nota-sotto consiglio-nota" *ngIf="consiglio() as c">{{ c.oggiA }}<strong>{{ c.piano }}</strong>{{ c.oggiB }}<ng-container *ngIf="c.domani"><br>{{ c.domani }}</ng-container><ng-container *ngIf="c.invito"><br>{{ c.invito }}</ng-container></p>
+      <ion-button *ngIf="consiglio()" fill="clear" class="apri-calendario" (click)="foglioAperto.set(true)">Apri il calendario</ion-button>
     </ng-container>
   </div>
 </ion-content>

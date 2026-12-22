@@ -134,11 +134,12 @@ describe('DietaComponent — le card dei piani', () => {
     // Lunedi' 26 ottobre 2026.
     const oggi = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 9, 26, 9, 0)); };
 
-    it('ON/OFF: come prima, ogni piano col suo segno e nessuno "di oggi"', async () => {
+    it('ON/OFF: ogni piano col suo segno (non il numero del ciclo) e, senza calendario, "di oggi" e\' il riposo', async () => {
       oggi();
       const { segni, badge, nota, intestazione } = await monta();
       expect(segni()).toEqual(['restaurant', 'restaurant']);
-      expect(badge()).toEqual(['', '']);
+      expect(badge()).toEqual(['', 'Oggi']);
+      // La nota del ciclo e' della ciclica: il consiglio ON/OFF ha la sua.
       expect(nota()).toBeNull();
       expect(intestazione()).toBeNull();
     });
@@ -361,18 +362,45 @@ describe('DietaComponent — quale piano seguire oggi, nell\'ON/OFF', () => {
     expect(pulsante()).toBeNull();
   });
 
-  it('senza calendario per il mese non consiglia niente, e invita a pianificare', async () => {
-    const { badge, pieni, nota, pulsante } = await monta({ piano: {} });
-    expect(badge()).toEqual(['', '', '']);
-    expect(pieni()).toEqual([true, true, true]);
-    expect(nota()).toBe('Scegli nel calendario i giorni in cui ti alleni: qui vedrai quale piano seguire ogni giorno.');
+  it('senza allenamenti in calendario il mese e\' di riposo: consiglia sempre il piano OFF', async () => {
+    const { badge, pieni } = await monta({ piano: {} });
+    expect(badge()).toEqual(['', 'Oggi', '']);
+    expect(pieni()).toEqual([false, true, false]);
+  });
+
+  it('lo dice, e invita a scegliere i giorni in cui ci si allena, nominando il piano che si seguira\'', async () => {
+    const { nota, pulsante } = await monta({ piano: {} });
+    expect(nota()).toBe('Questo mese non ha allenamenti in calendario: segui Giorno OFF.Scegli nel calendario i giorni in cui ti alleni: qui vedrai quando seguire Giorno ON.');
     expect(pulsante()!.textContent!.trim()).toBe('Apri il calendario');
   });
 
-  it('se i nomi non dicono quale e\' ON e quale OFF e non si e\' scelto, non c\'e\' nemmeno l\'invito', async () => {
-    const { nota, pulsante } = await monta({ piano: {}, diet: [{ id: 'a', name: 'Piano 1', meals: [pasto('m1')] }, { id: 'b', name: 'Piano 2', meals: [pasto('m2')] }] });
+  it('senza calendario conta solo il calendario: nemmeno una seduta salvata oggi cambia il piano', async () => {
+    const { badge } = await monta({ piano: {}, fatti: ['2026-12-21'] });
+    expect(badge()).toEqual(['', 'Oggi', '']);
+  });
+
+  it('senza calendario, se il riposo e\' "nessuno" non consiglia niente', async () => {
+    const { badge, nota, pulsante } = await monta({ piano: {}, scelte: { riposo: null } });
+    expect(badge()).toEqual(['', '', '']);
     expect(nota()).toBeNull();
     expect(pulsante()).toBeNull();
+  });
+
+  it('senza calendario e senza un piano che si chiami OFF o scelto, non c\'e\' niente da consigliare', async () => {
+    const { badge, nota, pulsante } = await monta({ piano: {}, diet: [{ id: 'a', name: 'Piano 1', meals: [pasto('m1')] }, { id: 'b', name: 'Piano 2', meals: [pasto('m2')] }] });
+    expect(badge()).toEqual(['', '']);
+    expect(nota()).toBeNull();
+    expect(pulsante()).toBeNull();
+  });
+
+  it('senza un piano per l\'allenamento l\'invito non lo nomina', async () => {
+    const { nota } = await monta({ piano: {}, scelte: { allenamento: null } });
+    expect(nota()).toContain('qui vedrai quando seguire il piano dell\'allenamento.');
+  });
+
+  it('con il mese pianificato l\'invito non c\'e\'', async () => {
+    const { nota } = await monta();
+    expect(nota()).not.toContain('Scegli nel calendario');
   });
 
   it('domani in un mese non pianificato: niente riga su domani', async () => {

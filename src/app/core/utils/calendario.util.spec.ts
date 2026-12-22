@@ -215,10 +215,15 @@ describe('il calendario degli allenamenti', () => {
       expect(tipoDelGiorno(cal, '2026-12-23', new Set(['2026-12-23']))).toEqual({ tipo: 'allenamento', dayId: null, motivo: 'fuori-programma' });
     });
 
-    it('in un mese mai pianificato non si sa: niente consiglio, nemmeno con una seduta', () => {
-      expect(tipoDelGiorno(cal, '2027-01-05', nessuno)).toBeNull();
-      expect(tipoDelGiorno(cal, '2027-01-05', new Set(['2027-01-05']))).toBeNull();
-      expect(tipoDelGiorno({}, OGGI, nessuno)).toBeNull();
+    it('in un mese senza allenamenti in calendario e\' sempre riposo, nemmeno una seduta salvata lo cambia', () => {
+      const riposo = { tipo: 'riposo', dayId: null, motivo: 'senza-calendario' };
+      expect(tipoDelGiorno(cal, '2027-01-05', nessuno)).toEqual(riposo);
+      expect(tipoDelGiorno(cal, '2027-01-05', new Set(['2027-01-05']))).toEqual(riposo);
+      expect(tipoDelGiorno({}, OGGI, nessuno)).toEqual(riposo);
+    });
+
+    it('basta un allenamento nel mese perche\' valgano le regole del calendario: il motivo non e\' piu\' "senza calendario"', () => {
+      expect(tipoDelGiorno({ '2027-01-10': 'day0' }, '2027-01-05', nessuno)?.motivo).toBe('riposo');
     });
 
     it('una data che non e\' una data non da\' consiglio', () => {
