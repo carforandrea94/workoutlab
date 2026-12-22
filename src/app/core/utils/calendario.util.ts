@@ -108,6 +108,8 @@ export interface GiornoDelMese {
   /** L'allenamento in programma, o null per il riposo. */
   dayId: string | null;
   modificabile: boolean;
+  /** E' il giorno di oggi, qualunque sia il suo stato: anche un giorno di riposo va segnato. */
+  oggi: boolean;
 }
 
 /** Il mese casella per casella: null dove la griglia e' vuota. */
@@ -117,7 +119,8 @@ export function giorniDelMese(mese: string, oggi: string, cal: Calendario, fatti
     numero: Number(data.slice(8)),
     stato: statoDelGiorno(data, oggi, cal, fatti),
     dayId: cal[data] ?? null,
-    modificabile: modificabile(data, oggi)
+    modificabile: modificabile(data, oggi),
+    oggi: data === oggi
   });
 }
 
@@ -143,12 +146,44 @@ export function dai(cal: Calendario, data: string, dayId: string | null, oggi: s
   return (cal[data] ?? null) === dayId ? {} : { [data]: dayId };
 }
 
+/** I giorni di una colonna (0 = lunedi') del mese che si possono cambiare, cioe' da oggi in avanti. */
+export function giorniDellaColonna(mese: string, colonna: number, oggi: string): string[] {
+  return celleDelMese(mese).filter((data, i): data is string => data !== null && i % 7 === colonna && modificabile(data, oggi));
+}
+
 /** Dare lo stesso a tutti i giorni di una colonna (0 = lunedi') del mese, da oggi in avanti. */
 export function daiAColonna(cal: Calendario, mese: string, colonna: number, dayId: string | null, oggi: string): Modifiche {
+  return daiAMolti(cal, giorniDellaColonna(mese, colonna, oggi), dayId, oggi);
+}
+
+/** Dare lo stesso a piu' giorni. Vuota per quelli che non si cambiano o che sono gia' cosi'. */
+export function daiAMolti(cal: Calendario, date: readonly string[], dayId: string | null, oggi: string): Modifiche {
   const fuori: Modifiche = {};
-  celleDelMese(mese).forEach((data, i) => {
-    if (data !== null && i % 7 === colonna) Object.assign(fuori, dai(cal, data, dayId, oggi));
-  });
+  for (const data of date) Object.assign(fuori, dai(cal, data, dayId, oggi));
+  return fuori;
+}
+
+/**
+ * Cosa hanno in comune questi giorni: l'allenamento che hanno tutti (null se sono
+ * tutti di riposo), o undefined se non sono tutti uguali o non ce n'e' nessuno.
+ */
+export function valoreComune(cal: Calendario, date: readonly string[]): string | null | undefined {
+  if (date.length === 0) return undefined;
+  const primo = cal[date[0]] ?? null;
+  return date.every(d => (cal[d] ?? null) === primo) ? primo : undefined;
+}
+
+/**
+ * La bozza dopo una modifica in piu': per ogni data, quello che si e' deciso
+ * rispetto al calendario salvato. Una data tornata com'era salvata esce dalla
+ * bozza: cambiare idea e rimettere com'era non e' una modifica da salvare.
+ */
+export function aggiornaBozza(salvato: Calendario, bozza: Modifiche, nuove: Modifiche): Modifiche {
+  const fuori: Modifiche = { ...bozza };
+  for (const [data, dayId] of Object.entries(nuove)) {
+    if ((salvato[data] ?? null) === dayId) delete fuori[data];
+    else fuori[data] = dayId;
+  }
   return fuori;
 }
 

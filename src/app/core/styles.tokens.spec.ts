@@ -1002,22 +1002,23 @@ describe('styles.css — il calendario degli allenamenti', () => {
   });
   const regola = (sel: string) => css.match(new RegExp('(?:^|\\n)' + sel.replace(/[.()[\]>+:"=-]/g, '\\$&') + '\\{[^}]*\\}'))?.[0] ?? '';
 
-  it('ogni stato ha il suo punto nella riga del mese: pieno, alone, anello, tratteggio, punto minuscolo', () => {
+  it('ogni stato ha il suo punto nella riga del mese: pieno, anello, tratteggio, punto minuscolo', () => {
     expect(regola('.cal-punto[data-stato="fatto"]')).toContain('background:var(--accent)');
-    expect(regola('.cal-punto[data-stato="oggi"]')).toContain('box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent)');
+    expect(regola('.cal-punto[data-stato="oggi"]')).toContain('border:1.5px solid var(--accent)');
     expect(regola('.cal-punto[data-stato="in-programma"]')).toContain('border:1.5px solid var(--accent)');
     expect(regola('.cal-punto[data-stato="saltato"]')).toContain('border:1.5px dashed var(--ink-subdued)');
-    expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px');
+    expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px;margin:3px');
     expect(regola('.cal-punto[data-stato="vuoto"]')).toContain('visibility:hidden');
   });
 
-  it('i punti sono larghi 10 px, con 6 px fra l\'uno e l\'altro: l\'alone di oggi ci sta senza toccare i vicini', () => {
-    expect(regola('.cal-punto')).toContain('width:10px;height:10px');
-    expect(css).toContain('.cal-punti{display:grid;grid-template-columns:repeat(7,10px);gap:6px;');
+  it('oggi ha l\'alone in qualunque stato, anche nel riposo, dove il punto minuscolo si accende', () => {
+    expect(regola('.cal-punto[data-oggi="si"]')).toContain('box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent)');
+    expect(regola('.cal-punto[data-stato="riposo"][data-oggi="si"]')).toContain('background:var(--accent)');
   });
 
-  it('il punto del riposo e\' minuscolo ma occupa lo stesso posto di un punto', () => {
-    expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px;margin:3px');
+  it('i punti sono larghi 10 px, con 6 px fra l\'uno e l\'altro: l\'alone di oggi (3 px) ci sta senza toccare i vicini', () => {
+    expect(regola('.cal-punto')).toContain('width:10px;height:10px');
+    expect(css).toContain('.cal-punti{display:grid;grid-template-columns:repeat(7,10px);gap:6px;');
   });
 
   it('un giorno saltato e\' grigio, non rosso: e\' com\'e\' andata, non un errore', () => {
@@ -1025,15 +1026,27 @@ describe('styles.css — il calendario degli allenamenti', () => {
     expect(css).not.toMatch(/\.cal-[a-z-]*(\[[^\]]*\])?[^{]*\{[^}]*state-danger/);
   });
 
-  it('i tasti del foglio sono almeno 44 px: giorno, colonna, pennello, mese, annulla, fine', () => {
-    for (const sel of ['.cal-giorno', '.cal-colonna', '.cal-scelta', '.cal-annulla', '.cal-fine', '.cal-freccia']) {
+  it('nel foglio oggi si segna sempre: cerchio tinto, numero e scritta sotto d\'accento', () => {
+    // Dopo le regole degli stati, e con la stessa forza: un giorno di riposo da toccare ha il suo fondo, e oggi deve vincere.
+    expect(regola('.cal-giorno[data-oggi="si"][data-stato] .cal-cerchio')).toContain('background:var(--accent-dim);color:var(--accent)');
+    expect(css.indexOf('.cal-giorno[data-oggi="si"][data-stato] .cal-cerchio')).toBeGreaterThan(css.indexOf('.cal-giorno[data-stato="riposo"].modificabile .cal-cerchio'));
+    expect(regola('.cal-giorno[data-oggi="si"] .cal-tag')).toContain('color:var(--accent)');
+    expect(regola('.cal-giorno[data-oggi="si"][data-stato="fatto"] .cal-cerchio')).toContain('background:var(--accent)');
+  });
+
+  it('il giorno scelto ha l\'anello esterno, che non si confonde con lo stato', () => {
+    expect(regola('.cal-giorno.scelto .cal-cerchio')).toContain('0 0 0 4px var(--accent)');
+  });
+
+  it('i tasti del foglio sono almeno 44 px: giorno, colonna, allenamento, mese', () => {
+    for (const sel of ['.cal-giorno', '.cal-colonna', '.cal-scelta', '.cal-freccia']) {
       expect(regola(sel), sel).toMatch(/height:(4[4-9]|[5-9]\d)px/);
     }
   });
 
-  it('il giorno appena cambiato ha l\'alone, e il passato si distingue dal futuro che si puo\' toccare', () => {
-    expect(regola('.cal-giorno.appena .cal-cerchio')).toContain('0 0 0 4px var(--accent)');
-    expect(regola('.cal-giorno[data-stato="riposo"].modificabile .cal-cerchio')).toContain('background:var(--surface-raise)');
+  it('l\'allenamento scelto per i giorni e\' acceso con l\'accento; spento, con nessun giorno scelto, si abbassa', () => {
+    expect(regola('.cal-scelta[aria-pressed="true"]')).toContain('background:var(--accent)');
+    expect(regola('.cal-scelta:disabled')).toContain('opacity:.4');
   });
 
   it('con "riduci movimento" niente transizioni e niente rimpicciolimento sotto il dito', () => {

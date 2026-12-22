@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Calendario, allenamentoDel, applica, celleDelMese, dai, daiAColonna, domaniDi, giorniDelMese, indietro, meseDi, meseVicino,
-  modificabile, nomeMese, nomeMeseConAnno, normalizzaCalendario, pianificato, riepilogoDelMese, statoDelGiorno, tipoDelGiorno
+  Calendario, aggiornaBozza, allenamentoDel, applica, celleDelMese, dai, daiAColonna, daiAMolti, domaniDi, giorniDelMese, giorniDellaColonna, indietro, meseDi, meseVicino,
+  modificabile, nomeMese, nomeMeseConAnno, normalizzaCalendario, pianificato, riepilogoDelMese, statoDelGiorno, tipoDelGiorno, valoreComune
 } from './calendario.util';
 
 /**
@@ -96,6 +96,12 @@ describe('il calendario degli allenamenti', () => {
       expect(mese[21]?.modificabile).toBe(true);
       expect(mese[22]?.modificabile).toBe(true);
     });
+
+    it('oggi e\' segnato, e uno solo, qualunque sia lo stato: anche un giorno di riposo', () => {
+      expect(mese.filter(g => g?.oggi).map(g => g!.data)).toEqual([OGGI]);
+      const senzaAllenamento = giorniDelMese('2026-12', OGGI, {}, nessuno);
+      expect(senzaAllenamento[21]).toMatchObject({ data: OGGI, oggi: true, stato: 'riposo' });
+    });
   });
 
   describe('quanti allenamenti nel mese', () => {
@@ -186,6 +192,51 @@ describe('il calendario degli allenamenti', () => {
       const prima = indietro(cal, m);
       expect(prima).toEqual({ '2026-12-23': null, '2026-12-24': 'day2' });
       expect(applica(applica(cal, m), prima)).toEqual(cal);
+    });
+  });
+
+  describe('piu\' giorni insieme', () => {
+    it('i giorni di una colonna che si possono cambiare: da oggi in avanti', () => {
+      expect(giorniDellaColonna('2026-12', 1, OGGI)).toEqual(['2026-12-22', '2026-12-29']);
+      expect(giorniDellaColonna('2026-12', 0, OGGI)).toEqual(['2026-12-21', '2026-12-28']);
+      expect(giorniDellaColonna('2026-11', 0, OGGI)).toEqual([]);
+    });
+
+    it('lo stesso allenamento a piu\' giorni: solo quelli che cambiano e che si possono cambiare', () => {
+      expect(daiAMolti(cal, ['2026-12-22', '2026-12-23', '2026-12-15'], 'day1', OGGI)).toEqual({ '2026-12-23': 'day1' });
+      expect(daiAMolti(cal, ['2026-12-22', '2026-12-24'], null, OGGI)).toEqual({ '2026-12-22': null, '2026-12-24': null });
+    });
+
+    it('cosa hanno in comune: l\'allenamento di tutti, il riposo di tutti, o niente se sono diversi', () => {
+      expect(valoreComune(cal, ['2026-12-22', '2026-12-22'])).toBe('day1');
+      expect(valoreComune(cal, ['2026-12-23', '2026-12-25'])).toBeNull();
+      expect(valoreComune(cal, ['2026-12-22', '2026-12-23'])).toBeUndefined();
+      expect(valoreComune(cal, [])).toBeUndefined();
+    });
+  });
+
+  describe('la bozza, prima di salvare', () => {
+    it('tiene quello che si e\' deciso rispetto al salvato, una data alla volta', () => {
+      const a = aggiornaBozza(cal, {}, { '2026-12-23': 'day2' });
+      expect(a).toEqual({ '2026-12-23': 'day2' });
+      expect(aggiornaBozza(cal, a, { '2026-12-24': null })).toEqual({ '2026-12-23': 'day2', '2026-12-24': null });
+    });
+
+    it('una data tornata com\'era salvata esce dalla bozza: non e\' una modifica', () => {
+      const a = aggiornaBozza(cal, {}, { '2026-12-23': 'day2', '2026-12-24': null });
+      expect(aggiornaBozza(cal, a, { '2026-12-23': null })).toEqual({ '2026-12-24': null });
+      expect(aggiornaBozza(cal, a, { '2026-12-24': 'day2' })).toEqual({ '2026-12-23': 'day2' });
+    });
+
+    it('cambiare di nuovo la stessa data sostituisce, non somma', () => {
+      const a = aggiornaBozza(cal, {}, { '2026-12-23': 'day2' });
+      expect(aggiornaBozza(cal, a, { '2026-12-23': 'day3' })).toEqual({ '2026-12-23': 'day3' });
+    });
+
+    it('la bozza di prima non si tocca', () => {
+      const a = { '2026-12-23': 'day2' };
+      aggiornaBozza(cal, a, { '2026-12-24': null });
+      expect(a).toEqual({ '2026-12-23': 'day2' });
     });
   });
 

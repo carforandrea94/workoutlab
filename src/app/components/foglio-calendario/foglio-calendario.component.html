@@ -1,6 +1,6 @@
-<ion-modal class="sheet-modal foglio-calendario" [isOpen]="aperto()"
+<ion-modal class="sheet-modal foglio-calendario" [isOpen]="aperto()" [canDismiss]="puoChiudere"
   [breakpoints]="[0, 1]" [initialBreakpoint]="1"
-  (willPresent)="preparaFoglio()" (didDismiss)="chiudi.emit()">
+  (willPresent)="preparaFoglio()" (didDismiss)="allaChiusura()">
   <ng-template>
     <div class="bottomsheet">
       <div class="cal-testata">
@@ -13,21 +13,21 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
           </button>
         </div>
-        <button type="button" class="cal-fine" (click)="chiudi.emit()">Fine</button>
       </div>
 
-      <!-- Le intestazioni riempiono la colonna: tutti i martedi' da oggi in poi -->
+      <!-- Le intestazioni scelgono la colonna: tutti i martedi' da oggi in poi -->
       <div class="cal-colonne">
         @for (c of colonne; track c.testo; let i = $index) {
-          <button type="button" class="cal-colonna" [attr.aria-label]="c.aria" (click)="riempiColonna(i)">{{ c.testo }}</button>
+          <button type="button" class="cal-colonna" [attr.aria-label]="c.aria" (click)="scegliColonna(i)">{{ c.testo }}</button>
         }
       </div>
 
       <div class="cal-griglia">
         @for (c of caselle(); track trackCasella($index, c)) {
           @if (c; as g) {
-            <button type="button" class="cal-giorno" [attr.data-stato]="g.stato" [class.modificabile]="g.modificabile"
-              [class.appena]="g.appenaCambiato" [disabled]="!g.modificabile" [attr.aria-label]="g.aria" (click)="tocca(g)">
+            <button type="button" class="cal-giorno" [attr.data-stato]="g.stato" [attr.data-oggi]="g.oggi ? 'si' : null"
+              [class.modificabile]="g.modificabile" [class.scelto]="g.scelto" [disabled]="!g.modificabile"
+              [attr.aria-pressed]="g.modificabile ? g.scelto : null" [attr.aria-label]="g.aria" (click)="tocca(g)">
               <span class="cal-cerchio">{{ g.numero }}</span>
               <span class="cal-tag">{{ g.tag }}</span>
             </button>
@@ -37,26 +37,25 @@
         }
       </div>
 
-      <div class="cal-ultima" aria-live="polite">
-        @if (calendario.ultima(); as u) {
-          <span class="cal-ultima-testo">{{ u.etichetta }}</span>
-          <button type="button" class="cal-annulla" (click)="annulla()">Annulla</button>
-        } @else {
-          <span class="cal-ultima-testo">Ogni tocco vale subito.</span>
+      <!-- Il giorno scelto: cosa ha, e l'allenamento da dargli (di nuovo lo stesso, lo toglie) -->
+      <div class="cal-pannello" aria-live="polite">
+        <p class="cal-pannello-titolo">{{ pannello().titolo }}</p>
+        <p class="cal-pannello-sotto">{{ pannello().sotto }}</p>
+        @if (pannello().dieta; as d) {
+          <p class="cal-pannello-dieta">{{ d }}</p>
         }
-      </div>
-
-      <div class="cal-pennello">
-        <div class="cal-pennello-testa">
-          <span class="cal-pennello-nome">Pennello</span>
-          <span class="cal-pennello-valore">{{ descrizionePennello() }}</span>
-        </div>
-        <div class="cal-scelte" role="radiogroup" aria-label="Allenamento da assegnare">
-          @for (s of scelte(); track s.dayId ?? 'riposo') {
-            <button type="button" role="radio" class="cal-scelta" [attr.aria-checked]="s.scelto" (click)="scegli(s.dayId)">{{ s.testo }}</button>
+        <div class="cal-scelte" role="group" aria-label="Allenamento dei giorni scelti">
+          @for (s of scelte(); track s.dayId) {
+            <button type="button" class="cal-scelta" [attr.aria-pressed]="s.attiva" [disabled]="senzaSelezione()" (click)="assegna(s.dayId)">{{ s.testo }}</button>
           }
         </div>
-        <p class="cal-aiuto">Tocca un giorno per assegnarlo, o Lun, Mar… per tutta la colonna da oggi.</p>
+        <p class="cal-aiuto">Tocca di nuovo l'allenamento per toglierlo: un giorno senza allenamento è di riposo.</p>
+      </div>
+
+      <p class="cal-riepilogo" aria-live="polite">{{ riepilogo() }}</p>
+      <div class="confirmbtns">
+        <ion-button class="confirmbtn cancel" (click)="annulla()">Annulla</ion-button>
+        <ion-button class="confirmbtn confirm" [disabled]="!haModifiche() || salvando()" (click)="salva()">{{ salvando() ? 'Salvo…' : 'Salva' }}</ion-button>
       </div>
     </div>
   </ng-template>

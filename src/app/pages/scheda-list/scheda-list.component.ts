@@ -142,8 +142,8 @@ export class SchedaListComponent implements OnInit {
   private readonly fatti = computed(() => new Set(this.weekly.sedute().map(s => s.date)));
 
   /** Un punto per giorno, a righe di sette dal lunedi'; null dove la riga comincia prima del primo. */
-  readonly puntiMese = computed<({ stato: StatoGiorno } | null)[]>(() =>
-    giorniDelMese(this.mese(), this.giorno.oggi(), this.calendario.piano(), this.fatti()).map(g => g ? { stato: g.stato } : null));
+  readonly puntiMese = computed<({ stato: StatoGiorno; oggi: boolean } | null)[]>(() =>
+    giorniDelMese(this.mese(), this.giorno.oggi(), this.calendario.piano(), this.fatti()).map(g => g ? { stato: g.stato, oggi: g.oggi } : null));
 
   /** "10 fatti su 18", o l'invito a scegliere i giorni. */
   readonly sottotitoloMese = computed(() => {

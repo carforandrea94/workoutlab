@@ -67,7 +67,7 @@
             <p *ngIf="oggiMese() as o">{{ o }}</p>
           </ion-label>
           <span slot="end" class="cal-punti" aria-hidden="true">
-            <span *ngFor="let p of puntiMese(); trackBy: perPosto" class="cal-punto" [attr.data-stato]="p ? p.stato : 'vuoto'"></span>
+            <span *ngFor="let p of puntiMese(); trackBy: perPosto" class="cal-punto" [attr.data-stato]="p ? p.stato : 'vuoto'" [attr.data-oggi]="p?.oggi ? 'si' : null"></span>
           </span>
         </ion-item>
       </ion-list>

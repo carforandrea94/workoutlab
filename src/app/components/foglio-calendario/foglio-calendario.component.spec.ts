@@ -1,10 +1,12 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { provideIonicAngular } from '@ionic/angular';
 import { FoglioCalendarioComponent } from './foglio-calendario.component';
 import { AppStateService } from '../../services/app-state.service';
 import { CalendarioService } from '../../services/calendario.service';
+import { ConfirmDialogService } from '../../services/confirm-dialog.service';
 import { DietDataService } from '../../services/diet-data.service';
 import { WeeklyProgressService } from '../../services/weekly-progress.service';
 import { WorkoutDataService } from '../../services/workout-data.service';
@@ -20,9 +22,9 @@ class Prova {
 }
 
 /**
- * Il foglio del calendario: si fissano e si cambiano i giorni del mese col
- * pennello, un tocco alla volta, e ogni tocco vale subito. Oggi e' lunedi' 21
- * dicembre 2026; dicembre comincia di martedi'.
+ * Il foglio del calendario: si sceglie un giorno, sotto si vede cosa ha, si da'
+ * l'allenamento (di nuovo lo stesso lo toglie) e si puo' farlo per piu' giorni;
+ * poi si salva. Oggi e' lunedi' 21 dicembre 2026; dicembre comincia di martedi'.
  */
 describe('FoglioCalendarioComponent', () => {
   const OGGI = '2026-12-21';
@@ -37,15 +39,17 @@ describe('FoglioCalendarioComponent', () => {
   const foglio = () => Array.from(document.querySelectorAll<HTMLElement>('ion-modal.foglio-calendario')).pop() ?? null;
   const testo = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-  async function apri(opzioni: { piano?: Record<string, string>; fatti?: string[]; patch?: ReturnType<typeof vi.fn>; oggi?: string } = {}) {
+  async function apri(opzioni: { piano?: Record<string, string>; fatti?: string[]; patch?: ReturnType<typeof vi.fn>; oggi?: string; conferma?: boolean } = {}) {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date((opzioni.oggi ?? OGGI) + 'T10:00:00'));
     const patchFields = opzioni.patch ?? vi.fn(async () => undefined);
+    const confirm = vi.fn(async (_messaggio: string, _opzioni?: unknown) => opzioni.conferma ?? true);
     TestBed.configureTestingModule({
       providers: [
         provideIonicAngular({ mode: 'ios' }),
         { provide: AppStateService, useValue: { load: async () => ({ calendario: opzioni.piano ?? {} }), patchFields } },
         { provide: WorkoutDataService, useValue: { days: giorni } },
+        { provide: ConfirmDialogService, useValue: { confirm } },
         { provide: WeeklyProgressService, useValue: { sedute: () => (opzioni.fatti ?? []).map(date => ({ dayId: 'd1', date })), caricato: true, refresh: vi.fn() } }
       ]
     });
@@ -65,7 +69,10 @@ describe('FoglioCalendarioComponent', () => {
     const stato = (n: number) => giorno(n).getAttribute('data-stato');
     const tag = (n: number) => testo(giorno(n).querySelector('.cal-tag'));
     const scelta = (t: string) => qa('.cal-scelta').find(b => testo(b) === t)!;
-    return { fixture, q, qa, premi, giorno, stato, tag, scelta, patchFields, calendario: TestBed.inject(CalendarioService) };
+    const attive = () => qa('.cal-scelta').filter(b => b.getAttribute('aria-pressed') === 'true').map(testo);
+    const salva = () => q('ion-button.confirm') as HTMLElement & { disabled?: boolean };
+    const componente = fixture.debugElement.query(By.directive(FoglioCalendarioComponent)).componentInstance as FoglioCalendarioComponent;
+    return { fixture, q, qa, premi, giorno, stato, tag, scelta, attive, salva, componente, patchFields, confirm, calendario: TestBed.inject(CalendarioService) };
   }
 
   describe('il mese', () => {
@@ -129,189 +136,314 @@ describe('FoglioCalendarioComponent', () => {
       expect((giorno(21) as HTMLButtonElement).disabled).toBe(false);
       expect((giorno(31) as HTMLButtonElement).disabled).toBe(false);
     });
+  });
 
-    it('per chi non vede dice tutto a parole', async () => {
-      const { giorno } = await apri({ piano, fatti: ['2026-12-01'] });
-      expect(giorno(1).getAttribute('aria-label')).toBe('Martedì 1, fatto, Schiena');
-      expect(giorno(15).getAttribute('aria-label')).toBe('Martedì 15, saltato, Petto e tricipiti');
-      expect(giorno(21).getAttribute('aria-label')).toBe('Lunedì 21, oggi, Petto e tricipiti');
-      expect(giorno(22).getAttribute('aria-label')).toBe('Martedì 22, Schiena');
-      expect(giorno(23).getAttribute('aria-label')).toBe('Mercoledì 23, riposo');
+  describe('oggi si vede sempre', () => {
+    it('anche se e\' un giorno di riposo: segnato come oggi, con la scritta "oggi" al posto dell\'allenamento', async () => {
+      const { giorno, tag } = await apri({ piano: { '2026-12-22': 'd2' } });
+      expect(giorno(21).getAttribute('data-oggi')).toBe('si');
+      expect(giorno(21).getAttribute('data-stato')).toBe('riposo');
+      expect(tag(21)).toBe('oggi');
+    });
+
+    it('se oggi c\'e\' un allenamento resta il suo "G1", e il giorno e\' segnato lo stesso', async () => {
+      const { giorno, tag } = await apri({ piano: { '2026-12-21': 'd1' } });
+      expect(giorno(21).getAttribute('data-oggi')).toBe('si');
+      expect(tag(21)).toBe('G1');
+    });
+
+    it('un solo giorno e\' oggi', async () => {
+      const { qa } = await apri();
+      expect(qa('.cal-giorno[data-oggi="si"]')).toHaveLength(1);
+    });
+
+    it('per chi non vede lo dice a parole', async () => {
+      const { giorno } = await apri();
+      expect(giorno(21).getAttribute('aria-label')).toBe('Lunedì 21, oggi, riposo');
+      expect(giorno(22).getAttribute('aria-label')).toBe('Martedì 22, riposo');
+    });
+
+    it('in un altro mese non c\'e\' nessun oggi', async () => {
+      const { q, qa, premi } = await apri();
+      await premi(q('[aria-label="Mese successivo"]')!);
+      expect(qa('.cal-giorno[data-oggi="si"]')).toHaveLength(0);
     });
   });
 
-  describe('il pennello', () => {
-    it('parte dal primo allenamento: riposo e uno per giorno della scheda, G1 scelto', async () => {
-      const { qa, q } = await apri();
-      expect(qa('.cal-scelta').map(testo)).toEqual(['Riposo', 'G1', 'G2', 'G3']);
-      expect(qa('.cal-scelta').map(b => b.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false']);
-      expect(testo(q('.cal-pennello-valore'))).toBe('Petto e tricipiti · 2 esercizi');
+  describe('scegliere un giorno', () => {
+    const piano = { '2026-12-22': 'd2', '2026-12-24': 'd3' };
+
+    it('all\'inizio non c\'e\' niente di scelto, e gli allenamenti sono spenti', async () => {
+      const { q, qa } = await apri({ piano });
+      expect(testo(q('.cal-pannello-titolo'))).toBe('Scegli un giorno');
+      expect(qa('.cal-scelta').every(b => (b as HTMLButtonElement).disabled)).toBe(true);
     });
 
-    it('scegliendone un altro lo dice, anche il riposo', async () => {
-      const { q, scelta, premi } = await apri();
-      await premi(scelta('G3'));
-      expect(testo(q('.cal-pennello-valore'))).toBe('Gambe · 3 esercizi');
-      await premi(scelta('Riposo'));
-      expect(testo(q('.cal-pennello-valore'))).toBe('Riposo');
-    });
-  });
-
-  describe('toccare un giorno', () => {
-    it('gli da\' l\'allenamento del pennello, subito, e lo scrive', async () => {
-      const { giorno, scelta, premi, calendario, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('G3'));
+    it('toccarlo lo sceglie: titolo con la data, e gli allenamenti si accendono', async () => {
+      const { q, qa, giorno, premi } = await apri({ piano });
       await premi(giorno(23));
-      expect(calendario.piano()['2026-12-23']).toBe('d3');
-      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-23': 'd3' });
+      expect(giorno(23).classList.contains('scelto')).toBe(true);
+      expect(giorno(23).getAttribute('aria-pressed')).toBe('true');
+      expect(testo(q('.cal-pannello-titolo'))).toBe('Mercoledì 23 dicembre');
+      expect(qa('.cal-scelta').every(b => !(b as HTMLButtonElement).disabled)).toBe(true);
     });
 
-    it('lo dice sotto, con la via per annullare: "Mer 23 → Giorno..."', async () => {
-      const { q, giorno, scelta, premi } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('G2'));
+    it('un giorno di riposo lo dice, e nessun allenamento e\' acceso', async () => {
+      const { q, giorno, premi, attive } = await apri({ piano });
       await premi(giorno(23));
-      expect(testo(q('.cal-ultima-testo'))).toBe('Mer 23 → Schiena');
-      expect(q('.cal-annulla')).not.toBeNull();
+      expect(testo(q('.cal-pannello-sotto'))).toBe('Riposo');
+      expect(attive()).toEqual([]);
     });
 
-    it('toccarne uno che ha gia\' quell\'allenamento lo toglie: torna riposo', async () => {
-      const { giorno, scelta, premi, calendario, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('G2'));
+    it('un giorno gia\' impostato mostra subito la sua assegnazione: l\'allenamento acceso e cosa e\'', async () => {
+      const { q, giorno, premi, attive } = await apri({ piano });
+      await premi(giorno(24));
+      expect(attive()).toEqual(['G3']);
+      expect(testo(q('.cal-pannello-sotto'))).toBe('G3 · Gambe · 3 esercizi');
+    });
+
+    it('sceglierne un altro sposta la scelta, e non tiene il primo', async () => {
+      const { giorno, premi, attive } = await apri({ piano });
       await premi(giorno(22));
-      expect(calendario.piano()['2026-12-22']).toBeUndefined();
-      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-22': null });
+      await premi(giorno(24));
+      expect(giorno(22).classList.contains('scelto')).toBe(false);
+      expect(giorno(24).classList.contains('scelto')).toBe(true);
+      expect(attive()).toEqual(['G3']);
     });
 
-    it('con il pennello del riposo toglie l\'allenamento, e su un giorno gia\' di riposo non fa niente', async () => {
-      const { giorno, scelta, premi, calendario, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('Riposo'));
-      await premi(giorno(22));
-      expect(calendario.piano()['2026-12-22']).toBeUndefined();
-      patchFields.mockClear();
-      await premi(giorno(23));
-      expect(patchFields).not.toHaveBeenCalled();
-    });
-
-    it('un giorno passato non si cambia, nemmeno toccandolo', async () => {
-      const { giorno, premi, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
+    it('un giorno passato non si sceglie', async () => {
+      const { q, giorno, premi } = await apri({ piano });
       await premi(giorno(15));
-      expect(patchFields).not.toHaveBeenCalled();
+      expect(giorno(15).classList.contains('scelto')).toBe(false);
+      expect(testo(q('.cal-pannello-titolo'))).toBe('Scegli un giorno');
     });
 
-    it('oggi si cambia', async () => {
-      const { giorno, scelta, premi, calendario } = await apri({ piano: { '2026-12-21': 'd1' } });
-      await premi(scelta('G2'));
-      await premi(giorno(21));
-      expect(calendario.piano()['2026-12-21']).toBe('d2');
-    });
-
-    it('il giorno appena cambiato e\' segnato', async () => {
-      const { giorno, premi } = await apri({ piano: { '2026-12-22': 'd2' } });
+    it('cambiando mese la scelta si lascia, ma le modifiche restano', async () => {
+      const { q, giorno, scelta, premi } = await apri({ piano });
       await premi(giorno(23));
-      expect(giorno(23).classList.contains('appena')).toBe(true);
-      expect(giorno(24).classList.contains('appena')).toBe(false);
+      await premi(scelta('G1'));
+      await premi(q('[aria-label="Mese successivo"]')!);
+      expect(testo(q('.cal-pannello-titolo'))).toBe('Scegli un giorno');
+      expect(testo(q('.cal-riepilogo'))).toBe('1 giorno cambiato, da salvare');
+      await premi(q('[aria-label="Mese precedente"]')!);
+      expect(giorno(23).querySelector('.cal-tag')!.textContent!.trim()).toBe('G1');
     });
   });
 
-  describe('l\'intestazione di una colonna', () => {
-    it('riempie tutti quei giorni da oggi a fine mese, in una scrittura sola', async () => {
-      const { q, qa, scelta, premi, calendario, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
+  describe('dare l\'allenamento', () => {
+    const piano = { '2026-12-22': 'd2' };
+
+    it('si vede subito sul giorno, ma non si salva: si decide, poi si salva', async () => {
+      const { giorno, tag, scelta, premi, patchFields, calendario } = await apri({ piano });
+      await premi(giorno(23));
       await premi(scelta('G3'));
-      // I martedi' da oggi: il 22 (gia' d2, cambia) e il 29.
-      await premi(qa('.cal-colonna')[1]);
-      expect(calendario.piano()['2026-12-22']).toBe('d3');
-      expect(calendario.piano()['2026-12-29']).toBe('d3');
-      expect(calendario.piano()['2026-12-15']).toBeUndefined();
-      expect(patchFields).toHaveBeenCalledTimes(1);
-      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-22': 'd3', 'calendario.2026-12-29': 'd3' });
-      expect(testo(q('.cal-ultima-testo'))).toBe('Martedì → Gambe · 2 giorni');
-    });
-
-    it('con il riposo toglie quelli che hanno un allenamento', async () => {
-      const { qa, scelta, premi, calendario } = await apri({ piano: { '2026-12-24': 'd3', '2026-12-31': 'd1', '2026-12-25': 'd2' } });
-      await premi(scelta('Riposo'));
-      await premi(qa('.cal-colonna')[3]);
-      expect(calendario.piano()).toEqual({ '2026-12-25': 'd2' });
-    });
-
-    it('se non c\'e\' niente da cambiare non scrive', async () => {
-      const { qa, scelta, premi, patchFields } = await apri();
-      await premi(scelta('Riposo'));
-      await premi(qa('.cal-colonna')[0]);
+      expect(tag(23)).toBe('G3');
       expect(patchFields).not.toHaveBeenCalled();
+      expect(calendario.piano()['2026-12-23']).toBeUndefined();
     });
-  });
 
-  describe('annullare', () => {
-    it('toglie l\'ultima modifica e rimette il giorno com\'era', async () => {
-      const { q, giorno, scelta, premi, calendario, patchFields } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('G3'));
+    it('il pannello segue: l\'allenamento scelto e\' acceso e descritto', async () => {
+      const { q, giorno, scelta, premi, attive } = await apri({ piano });
+      await premi(giorno(23));
+      await premi(scelta('G2'));
+      expect(attive()).toEqual(['G2']);
+      expect(testo(q('.cal-pannello-sotto'))).toBe('G2 · Schiena · 1 esercizio');
+    });
+
+    it('di nuovo lo stesso lo toglie: il giorno torna di riposo', async () => {
+      const { q, giorno, scelta, premi, tag, attive } = await apri({ piano });
       await premi(giorno(22));
-      expect(calendario.piano()['2026-12-22']).toBe('d3');
-      patchFields.mockClear();
-      await premi(q('.cal-annulla')!);
-      expect(calendario.piano()['2026-12-22']).toBe('d2');
-      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-22': 'd2' });
-      expect(q('.cal-annulla')).toBeNull();
-      expect(testo(q('.cal-ultima-testo'))).toBe('Ogni tocco vale subito.');
+      expect(attive()).toEqual(['G2']);
+      await premi(scelta('G2'));
+      expect(tag(22)).toBe('');
+      expect(attive()).toEqual([]);
+      expect(testo(q('.cal-pannello-sotto'))).toBe('Riposo');
+      expect(testo(q('.cal-riepilogo'))).toBe('1 giorno cambiato, da salvare');
     });
 
-    it('prima di cambiare qualcosa non c\'e\' niente da annullare', async () => {
-      const { q } = await apri();
-      expect(q('.cal-annulla')).toBeNull();
-      expect(testo(q('.cal-ultima-testo'))).toBe('Ogni tocco vale subito.');
+    it('cambiare idea e rimettere com\'era non e\' una modifica', async () => {
+      const { q, giorno, scelta, premi, salva } = await apri({ piano });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      expect(testo(q('.cal-riepilogo'))).toBe('1 giorno cambiato, da salvare');
+      await premi(scelta('G1'));
+      expect(testo(q('.cal-riepilogo'))).toBe('');
+      expect(salva().hasAttribute('disabled') || salva().disabled).toBe(true);
     });
-  });
 
-  describe('la dieta ON/OFF', () => {
-    const dieta = () => {
+    it('un giorno che ha un allenamento lo cambia con un altro', async () => {
+      const { giorno, scelta, premi, tag } = await apri({ piano });
+      await premi(giorno(22));
+      await premi(scelta('G3'));
+      expect(tag(22)).toBe('G3');
+    });
+
+    it('si puo\' fare per piu\' giorni, uno dopo l\'altro, e il conto sale', async () => {
+      const { q, giorno, scelta, premi, tag } = await apri({ piano });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(giorno(25));
+      await premi(scelta('G2'));
+      await premi(giorno(27));
+      await premi(scelta('G3'));
+      expect([tag(23), tag(25), tag(27)]).toEqual(['G1', 'G2', 'G3']);
+      expect(testo(q('.cal-riepilogo'))).toBe('3 giorni cambiati, da salvare');
+    });
+
+    it('con la dieta ON/OFF dice anche quale piano vale, e cambia con l\'allenamento', async () => {
+      const { q, giorno, scelta, premi, fixture } = await apri({ piano });
       TestBed.inject(DietDataService).applyDiet(
         [{ id: 'on', name: 'Giorno ON', meals: [] }, { id: 'off', name: 'Giorno OFF', meals: [] }],
         { tipo: 'onoff', inizio: null }
       );
-    };
-
-    it('assegnando un giorno dice anche quale piano della dieta vale', async () => {
-      const { q, giorno, scelta, premi, fixture } = await apri({ piano: { '2026-12-22': 'd2' } });
-      dieta();
       fixture.detectChanges();
-      await premi(scelta('G2'));
       await premi(giorno(23));
-      expect(testo(q('.cal-ultima-testo'))).toBe('Mer 23 → Schiena · dieta Giorno ON');
+      expect(testo(q('.cal-pannello-dieta'))).toBe('Dieta: Giorno OFF');
+      await premi(scelta('G2'));
+      expect(testo(q('.cal-pannello-dieta'))).toBe('Dieta: Giorno ON');
     });
 
-    it('il riposo dice il piano del riposo', async () => {
-      const { q, giorno, scelta, premi } = await apri({ piano: { '2026-12-22': 'd2' } });
-      dieta();
-      await premi(scelta('Riposo'));
-      await premi(giorno(22));
-      expect(testo(q('.cal-ultima-testo'))).toBe('Mar 22 → Riposo · dieta Giorno OFF');
-    });
-
-    it('con la dieta ciclica non dice niente: il piano non dipende dall\'allenamento', async () => {
-      const { q, giorno, scelta, premi } = await apri({ piano: { '2026-12-22': 'd2' } });
-      TestBed.inject(DietDataService).applyDiet(
-        [{ id: 'a', name: 'Giorno 1', meals: [] }], { tipo: 'ciclica', inizio: '2026-12-01' }
-      );
-      await premi(scelta('G2'));
+    it('con la dieta ciclica o senza piani non dice niente della dieta', async () => {
+      const { q, giorno, premi } = await apri({ piano });
       await premi(giorno(23));
-      expect(testo(q('.cal-ultima-testo'))).toBe('Mer 23 → Schiena');
-    });
-
-    it('senza piani, o senza un piano per quel tipo di giorno, non dice niente', async () => {
-      const { q, giorno, scelta, premi } = await apri({ piano: { '2026-12-22': 'd2' } });
-      await premi(scelta('G2'));
-      await premi(giorno(23));
-      expect(testo(q('.cal-ultima-testo'))).toBe('Mer 23 → Schiena');
+      expect(q('.cal-pannello-dieta')).toBeNull();
     });
   });
 
-  describe('chiudere', () => {
-    it('"Fine" chiude il foglio, e non tocca il calendario', async () => {
-      const { q, fixture, premi, patchFields } = await apri();
-      await premi(q('.cal-fine')!);
+  describe('l\'intestazione di una colonna', () => {
+    it('sceglie tutti quei giorni da oggi a fine mese', async () => {
+      const { q, qa, premi } = await apri();
+      await premi(qa('.cal-colonna')[1]);
+      expect(qa('.cal-giorno.scelto').map(b => testo(b.querySelector('.cal-cerchio')))).toEqual(['22', '29']);
+      expect(testo(q('.cal-pannello-titolo'))).toBe('2 giorni scelti');
+    });
+
+    it('il lunedi\' comincia da oggi, e i martedi\' passati non ci sono', async () => {
+      const { qa, premi } = await apri();
+      await premi(qa('.cal-colonna')[0]);
+      expect(qa('.cal-giorno.scelto').map(b => testo(b.querySelector('.cal-cerchio')))).toEqual(['21', '28']);
+      await premi(qa('.cal-colonna')[1]);
+      expect(qa('.cal-giorno.scelto').map(b => testo(b.querySelector('.cal-cerchio')))).toEqual(['22', '29']);
+    });
+
+    it('l\'allenamento scelto va a tutti, e salvando si scrive in una volta sola', async () => {
+      const { qa, scelta, premi, salva, patchFields, calendario } = await apri({ piano: { '2026-12-22': 'd2' } });
+      await premi(qa('.cal-colonna')[1]);
+      await premi(scelta('G3'));
+      await premi(salva());
+      expect(patchFields).toHaveBeenCalledTimes(1);
+      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-22': 'd3', 'calendario.2026-12-29': 'd3' });
+      expect(calendario.piano()['2026-12-29']).toBe('d3');
+    });
+
+    it('giorni con allenamenti diversi: non ne mostra nessuno acceso e dice che non sono uguali', async () => {
+      const { q, qa, premi, attive } = await apri({ piano: { '2026-12-22': 'd2' } });
+      await premi(qa('.cal-colonna')[1]);
+      expect(attive()).toEqual([]);
+      expect(testo(q('.cal-pannello-sotto'))).toContain('Non hanno tutti lo stesso allenamento');
+    });
+
+    it('se tutti hanno lo stesso allenamento lo mostrano acceso, e toccarlo lo toglie a tutti', async () => {
+      const { qa, scelta, premi, attive, tag } = await apri({ piano: { '2026-12-22': 'd2', '2026-12-29': 'd2' } });
+      await premi(qa('.cal-colonna')[1]);
+      expect(attive()).toEqual(['G2']);
+      await premi(scelta('G2'));
+      expect([tag(22), tag(29)]).toEqual(['', '']);
+    });
+  });
+
+  describe('salvare', () => {
+    const piano = { '2026-12-22': 'd2' };
+
+    it('senza modifiche il tasto e\' spento', async () => {
+      const { salva } = await apri({ piano });
+      expect(salva().hasAttribute('disabled') || salva().disabled).toBe(true);
+    });
+
+    it('scrive tutte le modifiche insieme, solo le date cambiate, e chiude', async () => {
+      const { giorno, scelta, premi, salva, patchFields, calendario, fixture } = await apri({ piano });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(giorno(22));
+      await premi(scelta('G2')); // toglie: era d2
+      await premi(salva());
+      await vi.waitFor(() => expect(fixture.componentInstance.chiusure).toBe(1));
+      expect(patchFields).toHaveBeenCalledTimes(1);
+      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-23': 'd1', 'calendario.2026-12-22': null });
+      expect(calendario.piano()).toEqual({ '2026-12-23': 'd1' });
+    });
+
+    it('chiudere dopo aver salvato non chiede niente', async () => {
+      const { giorno, scelta, premi, salva, confirm, fixture } = await apri({ piano });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(salva());
+      await vi.waitFor(() => expect(fixture.componentInstance.chiusure).toBe(1));
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('se la scrittura fallisce il foglio resta aperto, con le modifiche, e si puo\' riprovare', async () => {
+      const patch = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+      const { q, giorno, scelta, premi, salva, calendario, fixture } = await apri({ piano, patch });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(salva());
+      expect(fixture.componentInstance.chiusure).toBe(0);
+      expect(testo(q('.cal-riepilogo'))).toBe('1 giorno cambiato, da salvare');
+      expect(calendario.piano()['2026-12-23']).toBeUndefined();
+      await premi(salva());
+      await vi.waitFor(() => expect(fixture.componentInstance.chiusure).toBe(1));
+      expect(calendario.piano()['2026-12-23']).toBe('d1');
+    });
+  });
+
+  describe('uscire', () => {
+    it('"Annulla" senza modifiche chiude senza chiedere', async () => {
+      const { q, premi, confirm, fixture } = await apri();
+      await premi(q('ion-button.cancel')!);
       expect(fixture.componentInstance.chiusure).toBe(1);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('con modifiche chiede prima di scartarle, e se si rinuncia il foglio resta com\'e\'', async () => {
+      const { q, giorno, scelta, premi, confirm, fixture, tag } = await apri({ conferma: false });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(q('ion-button.cancel')!);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0][0]).toBe('Scartare le modifiche al calendario?');
+      expect(fixture.componentInstance.chiusure).toBe(0);
+      expect(tag(23)).toBe('G1');
+    });
+
+    it('confermando chiude, e niente e\' stato scritto', async () => {
+      const { q, giorno, scelta, premi, fixture, patchFields } = await apri({ conferma: true });
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(q('ion-button.cancel')!);
+      await vi.waitFor(() => expect(fixture.componentInstance.chiusure).toBe(1));
       expect(patchFields).not.toHaveBeenCalled();
+    });
+
+    it('trascinare il foglio o toccare lo sfondo, con modifiche, chiede lo stesso', async () => {
+      const { giorno, scelta, premi, componente, confirm } = await apri({ conferma: false });
+      expect(await componente.puoChiudere()).toBe(true);
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      expect(await componente.puoChiudere()).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('riaprendolo parte pulito: niente modifiche, niente giorni scelti, il mese di oggi', async () => {
+      const { q, giorno, scelta, premi, componente, fixture } = await apri();
+      await premi(giorno(23));
+      await premi(scelta('G1'));
+      await premi(q('[aria-label="Mese successivo"]')!);
+      componente.preparaFoglio();
+      fixture.detectChanges();
+      expect(componente.haModifiche()).toBe(false);
+      expect(componente.selezione()).toEqual([]);
+      expect(componente.mese()).toBe('2026-12');
     });
   });
 });
