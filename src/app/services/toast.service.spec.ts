@@ -10,6 +10,9 @@ describe('ToastService', () => {
   });
 
   afterEach(() => {
+    // `restoreAllMocks` non rimette i timer veri: senza questa riga restano finti per
+    // il file che gira dopo nello stesso worker.
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
