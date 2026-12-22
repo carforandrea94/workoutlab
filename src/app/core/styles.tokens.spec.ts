@@ -1004,16 +1004,20 @@ describe('styles.css — il calendario degli allenamenti', () => {
 
   it('ogni stato ha il suo punto nella riga del mese: pieno, alone, anello, tratteggio, punto minuscolo', () => {
     expect(regola('.cal-punto[data-stato="fatto"]')).toContain('background:var(--accent)');
-    expect(regola('.cal-punto[data-stato="oggi"]')).toContain('box-shadow:0 0 0 2px var(--surface-card),0 0 0 3.5px var(--accent)');
+    expect(regola('.cal-punto[data-stato="oggi"]')).toContain('box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent)');
     expect(regola('.cal-punto[data-stato="in-programma"]')).toContain('border:1.5px solid var(--accent)');
     expect(regola('.cal-punto[data-stato="saltato"]')).toContain('border:1.5px dashed var(--ink-subdued)');
     expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px');
     expect(regola('.cal-punto[data-stato="vuoto"]')).toContain('visibility:hidden');
   });
 
-  it('i punti dei giorni di allenamento sono larghi 12 px, e la griglia ne tiene sette per riga', () => {
-    expect(regola('.cal-punto')).toContain('width:12px;height:12px');
-    expect(css).toContain('.cal-punti{display:grid;grid-template-columns:repeat(7,12px);');
+  it('i punti sono larghi 10 px, con 6 px fra l\'uno e l\'altro: l\'alone di oggi ci sta senza toccare i vicini', () => {
+    expect(regola('.cal-punto')).toContain('width:10px;height:10px');
+    expect(css).toContain('.cal-punti{display:grid;grid-template-columns:repeat(7,10px);gap:6px;');
+  });
+
+  it('il punto del riposo e\' minuscolo ma occupa lo stesso posto di un punto', () => {
+    expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px;margin:3px');
   });
 
   it('un giorno saltato e\' grigio, non rosso: e\' com\'e\' andata, non un errore', () => {

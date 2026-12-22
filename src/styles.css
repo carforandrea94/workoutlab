@@ -2247,12 +2247,12 @@ ion-button.googlebtn .googlelogo{flex-shrink:0;display:block;margin-right:10px;}
    saltato (anello tratteggiato, grigio: non e' un errore), riposo (niente, o un
    punto minuscolo nella riga). Lo stato lo dice anche il testo (aria-label e
    tag "G2"): il colore da solo non basta. */
-.liste-ios ion-item.calendario-riga .cal-punti{display:grid;grid-template-columns:repeat(7,12px);gap:5px;flex:none;margin:12px 0;margin-inline-start:12px;}
-.cal-punto{width:12px;height:12px;box-sizing:border-box;border-radius:50%;}
+.liste-ios ion-item.calendario-riga .cal-punti{display:grid;grid-template-columns:repeat(7,10px);gap:6px;flex:none;margin:14px 0;margin-inline-start:12px;}
+.cal-punto{width:10px;height:10px;box-sizing:border-box;border-radius:50%;}
 .cal-punto[data-stato="vuoto"]{visibility:hidden;}
-.cal-punto[data-stato="riposo"]{width:4px;height:4px;margin:4px;background:var(--restbar-off);}
+.cal-punto[data-stato="riposo"]{width:4px;height:4px;margin:3px;background:var(--restbar-off);}
 .cal-punto[data-stato="fatto"]{background:var(--accent);}
-.cal-punto[data-stato="oggi"]{border:1.5px solid var(--accent);box-shadow:0 0 0 2px var(--surface-card),0 0 0 3.5px var(--accent);}
+.cal-punto[data-stato="oggi"]{border:1.5px solid var(--accent);box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent);}
 .cal-punto[data-stato="in-programma"]{border:1.5px solid var(--accent);}
 .cal-punto[data-stato="saltato"]{border:1.5px dashed var(--ink-subdued);}
 

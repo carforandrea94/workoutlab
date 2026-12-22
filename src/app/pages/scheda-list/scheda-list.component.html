@@ -60,10 +60,11 @@
              tocco per fissare e cambiare i giorni. Nel mese pianificato prende il posto
              delle settimane di fila, che i puntini gia' raccontano. -->
         <ion-item lines="none" class="calendario-riga" [button]="true" [detail]="true" (click)="foglioAperto.set(true)"
-          [attr.aria-label]="nomeMese() + ': ' + sottotitoloMese() + '. Apri il calendario'">
+          [attr.aria-label]="nomeMese() + ': ' + sottotitoloMese() + (oggiMese() ? '. ' + oggiMese() : '') + '. Apri il calendario'">
           <ion-label>
             <h2>{{ nomeMese() }}</h2>
             <p>{{ sottotitoloMese() }}</p>
+            <p *ngIf="oggiMese() as o">{{ o }}</p>
           </ion-label>
           <span slot="end" class="cal-punti" aria-hidden="true">
             <span *ngFor="let p of puntiMese(); trackBy: perPosto" class="cal-punto" [attr.data-stato]="p ? p.stato : 'vuoto'"></span>

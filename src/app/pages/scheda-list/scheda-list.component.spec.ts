@@ -508,7 +508,8 @@ describe('SchedaListComponent — il mese', () => {
     const riga = root.querySelector<HTMLElement>('ion-item.calendario-riga')!;
     const testo = (sel: string) => riga.querySelector(sel)?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
     const punti = () => Array.from(riga.querySelectorAll<HTMLElement>('.cal-punto')).map(p => p.getAttribute('data-stato'));
-    return { fixture, root, riga, titolo: testo('h2'), frase: testo('p'), punti };
+    const righe = Array.from(riga.querySelectorAll('ion-label p')).map(p => p.textContent!.replace(/\s+/g, ' ').trim());
+    return { fixture, root, riga, titolo: testo('h2'), frase: righe[0] ?? null, oggi: righe[1] ?? null, punti };
   }
 
   it('la riga porta il nome del mese e, senza giorni scelti, l\'invito', () => {
@@ -538,22 +539,31 @@ describe('SchedaListComponent — il mese', () => {
     expect(p[23]).toBe('riposo');
   });
 
-  it('dice quanti ne ha fatti su quanti, e cosa c\'e\' oggi', () => {
-    const { frase } = monta({ piano, sedute: [seduta('d1', '2026-12-01'), seduta('d2', '2026-12-03')] });
-    expect(frase).toBe('2 fatti su 5 · oggi Petto');
+  it('dice quanti ne ha fatti su quanti, e cosa c\'e\' oggi su una riga sua: un nome lungo non va a capo accanto ai puntini', () => {
+    const { frase, oggi } = monta({ piano, sedute: [seduta('d1', '2026-12-01'), seduta('d2', '2026-12-03')] });
+    expect(frase).toBe('2 fatti su 5');
+    expect(oggi).toBe('Oggi: Petto');
   });
 
   it('con un solo allenamento fatto il singolare: "1 fatto"', () => {
     const { frase } = monta({ piano, sedute: [seduta('d1', '2026-12-01')] });
-    expect(frase).toBe('1 fatto su 5 · oggi Petto');
+    expect(frase).toBe('1 fatto su 5');
   });
 
   it('un giorno di riposo lo dice', () => {
-    expect(monta({ piano, oggi: '2026-12-23' }).frase).toBe('0 fatti su 5 · oggi riposo');
+    const { frase, oggi } = monta({ piano, oggi: '2026-12-23' });
+    expect(frase).toBe('0 fatti su 5');
+    expect(oggi).toBe('Oggi: riposo');
   });
 
   it('se oggi ci si e\' gia\' allenati non lo ripete', () => {
-    expect(monta({ piano, sedute: [seduta('d1', '2026-12-21')] }).frase).toBe('1 fatto su 5');
+    const { frase, oggi } = monta({ piano, sedute: [seduta('d1', '2026-12-21')] });
+    expect(frase).toBe('1 fatto su 5');
+    expect(oggi).toBeNull();
+  });
+
+  it('senza giorni scelti c\'e\' solo l\'invito, senza "oggi"', () => {
+    expect(monta().oggi).toBeNull();
   });
 
   it('il mese e\' quello di oggi', () => {
@@ -566,7 +576,7 @@ describe('SchedaListComponent — il mese', () => {
   it('il punto e\' un disegno: lo screen reader legge la riga, che dice tutto', () => {
     const { riga } = monta({ piano });
     expect(riga.querySelector('.cal-punti')!.getAttribute('aria-hidden')).toBe('true');
-    expect(riga.getAttribute('aria-label')).toBe('Dicembre: 0 fatti su 5 · oggi Petto. Apri il calendario');
+    expect(riga.getAttribute('aria-label')).toBe('Dicembre: 0 fatti su 5. Oggi: Petto. Apri il calendario');
   });
 
   it('toccare la riga apre il foglio del calendario', () => {

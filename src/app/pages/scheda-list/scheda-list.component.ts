@@ -145,17 +145,24 @@ export class SchedaListComponent implements OnInit {
   readonly puntiMese = computed<({ stato: StatoGiorno } | null)[]>(() =>
     giorniDelMese(this.mese(), this.giorno.oggi(), this.calendario.piano(), this.fatti()).map(g => g ? { stato: g.stato } : null));
 
-  /** "10 fatti su 18 · oggi Giorno 1", o l'invito a scegliere i giorni. */
+  /** "10 fatti su 18", o l'invito a scegliere i giorni. */
   readonly sottotitoloMese = computed(() => {
-    const piano = this.calendario.piano(), mese = this.mese(), oggi = this.giorno.oggi();
+    const piano = this.calendario.piano(), mese = this.mese();
     if (!pianificato(piano, mese)) return 'Scegli i giorni in cui ti alleni';
     const r = riepilogoDelMese(piano, mese, this.fatti());
-    const parti = [`${r.fatti} ${r.fatti === 1 ? 'fatto' : 'fatti'} su ${r.programmati}`];
-    if (!this.fatti().has(oggi)) {
-      const dayId = piano[oggi];
-      parti.push(dayId ? `oggi ${this.days.find(d => d.id === dayId)?.label ?? 'allenamento'}` : 'oggi riposo');
-    }
-    return parti.join(' · ');
+    return `${r.fatti} ${r.fatti === 1 ? 'fatto' : 'fatti'} su ${r.programmati}`;
+  });
+
+  /**
+   * "Oggi: Petto e tricipiti" o "Oggi: riposo", su una riga sua: il nome di un
+   * allenamento e' lungo, e in coda alla riga dei fatti andava a capo in tre pezzi
+   * accanto ai puntini. Niente se il mese non e' pianificato o se oggi ci si e' gia' allenati.
+   */
+  readonly oggiMese = computed<string | null>(() => {
+    const piano = this.calendario.piano(), oggi = this.giorno.oggi();
+    if (!pianificato(piano, this.mese()) || this.fatti().has(oggi)) return null;
+    const dayId = piano[oggi];
+    return dayId ? `Oggi: ${this.days.find(d => d.id === dayId)?.label ?? 'allenamento'}` : 'Oggi: riposo';
   });
 
   perPosto(i: number): number {
