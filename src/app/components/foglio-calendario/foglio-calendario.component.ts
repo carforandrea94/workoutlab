@@ -19,7 +19,7 @@ export interface CasellaFoglio {
   data: string;
   numero: number;
   stato: StatoGiorno;
-  /** "G2", "•" se ci si e' allenati senza programma, "oggi" se e' oggi e non c'e' altro da dire. */
+  /** "G2", "•" se ci si e' allenati senza programma, vuoto altrimenti. Oggi non ha una scritta: si vede dal segno. */
   tag: string;
   modificabile: boolean;
   oggi: boolean;
@@ -100,7 +100,7 @@ export class FoglioCalendarioComponent {
     const scelti = new Set(this.selezione());
     return giorniDelMese(this.mese(), this.giorno.oggi(), this.effettivo(), this.fatti()).map(g => {
       if (!g) return null;
-      const sigla = g.dayId ? this.sigla(g.dayId) : g.stato === 'fatto' ? '•' : g.oggi ? 'oggi' : '';
+      const sigla = g.dayId ? this.sigla(g.dayId) : g.stato === 'fatto' ? '•' : '';
       return {
         data: g.data, numero: g.numero, stato: g.stato, tag: sigla, modificabile: g.modificabile, oggi: g.oggi,
         scelto: scelti.has(g.data), aria: this.descrizione(g.data, g.numero, g.stato, g.dayId, g.oggi, scelti.has(g.data))

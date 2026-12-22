@@ -139,11 +139,13 @@ describe('FoglioCalendarioComponent', () => {
   });
 
   describe('oggi si vede sempre', () => {
-    it('anche se e\' un giorno di riposo: segnato come oggi, con la scritta "oggi" al posto dell\'allenamento', async () => {
+    it('anche se e\' un giorno di riposo: segnato come oggi, con un segno e non una parola', async () => {
       const { giorno, tag } = await apri({ piano: { '2026-12-22': 'd2' } });
       expect(giorno(21).getAttribute('data-oggi')).toBe('si');
       expect(giorno(21).getAttribute('data-stato')).toBe('riposo');
-      expect(tag(21)).toBe('oggi');
+      // Sotto il numero non c'e' scritto niente: il segno e' del foglio di stile (punto d'accento).
+      expect(tag(21)).toBe('');
+      expect(testo(giorno(21))).not.toContain('oggi');
     });
 
     it('se oggi c\'e\' un allenamento resta il suo "G1", e il giorno e\' segnato lo stesso', async () => {

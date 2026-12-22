@@ -1031,6 +1031,8 @@ describe('styles.css — il calendario degli allenamenti', () => {
     expect(regola('.cal-giorno[data-oggi="si"][data-stato] .cal-cerchio')).toContain('background:var(--accent-dim);color:var(--accent)');
     expect(css.indexOf('.cal-giorno[data-oggi="si"][data-stato] .cal-cerchio')).toBeGreaterThan(css.indexOf('.cal-giorno[data-stato="riposo"].modificabile .cal-cerchio'));
     expect(regola('.cal-giorno[data-oggi="si"] .cal-tag')).toContain('color:var(--accent)');
+    // Senza un allenamento da scrivere sotto, oggi ha un punto d'accento, non una parola.
+    expect(regola('.cal-giorno[data-oggi="si"] .cal-tag:empty::after')).toContain('background:var(--accent)');
     expect(regola('.cal-giorno[data-oggi="si"][data-stato="fatto"] .cal-cerchio')).toContain('background:var(--accent)');
   });
 

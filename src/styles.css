@@ -2282,6 +2282,8 @@ ion-button.googlebtn .googlelogo{flex-shrink:0;display:block;margin-right:10px;}
 .cal-giorno[data-oggi="si"][data-stato] .cal-cerchio{background:var(--accent-dim);color:var(--accent);font-weight:800;}
 .cal-giorno[data-oggi="si"][data-stato="fatto"] .cal-cerchio{background:var(--accent);color:var(--accent-contrast);}
 .cal-giorno[data-oggi="si"] .cal-tag{color:var(--accent);font-weight:700;}
+/* Oggi, se sotto il numero non c'e' un allenamento da scrivere, ha un punto d'accento: un segno, non una parola. */
+.cal-giorno[data-oggi="si"] .cal-tag:empty::after{content:"";display:block;width:4px;height:4px;margin:4px auto 0;border-radius:50%;background:var(--accent);}
 /* Il giorno scelto: l'anello esterno, che non si confonde con lo stato (anello o pieno). */
 .cal-giorno.scelto .cal-cerchio{box-shadow:0 0 0 2px var(--surface-card),0 0 0 4px var(--accent);}
 .cal-giorno.modificabile:active .cal-cerchio{transform:scale(var(--press-scale-small));}
