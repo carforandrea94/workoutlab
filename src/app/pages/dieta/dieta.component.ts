@@ -8,7 +8,7 @@ import { AppStateService } from '../../services/app-state.service';
 import { GiornoService } from '../../core/giorno.service';
 import { DietPlan } from '../../models/diet.model';
 import { PosizioneCiclo, pianiOnOff, posizioneNelCiclo } from '../../core/utils/dieta-ciclo.util';
-import { domaniDi, pianificato, meseDi, tipoDelGiorno } from '../../core/utils/calendario.util';
+import { domaniDi, tipoDelGiorno } from '../../core/utils/calendario.util';
 import { CalendarioService } from '../../services/calendario.service';
 import { WeeklyProgressService } from '../../services/weekly-progress.service';
 import { FoglioCalendarioComponent } from '../../components/foglio-calendario/foglio-calendario.component';
@@ -188,13 +188,14 @@ export class DietaComponent implements OnInit {
   }
 
   /**
-   * Con un piano per l'allenamento e uno per il riposo ma il mese senza
-   * allenamenti, la Dieta non sa cosa consigliare: lo dice, e porta al calendario.
+   * Con un piano per l'allenamento e uno per il riposo ma nessun consiglio, il
+   * mese non e' pianificato (con entrambi i piani il consiglio c'e' sempre, nei
+   * mesi pianificati): la Dieta non sa cosa dire, lo dice, e porta al calendario.
    */
   get invitoCalendario(): boolean {
     if (this.ciclica || this.cards.length === 0 || this.consiglio()) return false;
     const p = this.pianiGiorni();
-    return !!p.allenamento && !!p.riposo && !pianificato(this.calendario.piano(), meseDi(this.giorno.oggi()));
+    return !!p.allenamento && !!p.riposo;
   }
 
   /** La riga sotto i piani: cosa tocca domani, quando comincia il ciclo, o cosa manca. */
