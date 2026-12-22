@@ -26,6 +26,9 @@ const merge = (id: string, data: any, mergeMode?: boolean) => {
   mockDocs.set(id, mergeMode ? { ...existing, ...data } : data);
 };
 
+/** Quello che deleteField() restituisce nella mock. */
+export const DELETE_FIELD = { __deleteField: true } as const;
+
 export const firestoreMock = {
   // Neutro: se questa mock finisce sotto a un file che costruisce il vero
   // FirebaseService, non deve fare danni.
@@ -70,6 +73,17 @@ export const firestoreMock = {
   deleteDoc: async (ref: { id: string }) => {
     mockDocs.delete(ref.id);
   },
+
+  // Il segnaposto di "togli questo campo": la spec lo cerca fra i campi scritti.
+  deleteField: () => DELETE_FIELD,
+  // Quanto basta per ensureDoc: legge il documento e, se manca, lo crea.
+  runTransaction: async (_db: any, aggiorna: (tx: any) => Promise<unknown>) => aggiorna({
+    get: async (ref: { id: string }) => {
+      const data = mockDocs.get(ref.id);
+      return { exists: () => data !== undefined, data: () => data };
+    },
+    set: (ref: { id: string }, data: any) => { merge(ref.id, data, false); }
+  }),
 
   writeBatch: (_db: any) => {
     const ops: (() => void)[] = [];

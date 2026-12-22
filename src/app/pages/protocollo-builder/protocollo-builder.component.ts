@@ -27,7 +27,8 @@ import {
 } from '../../core/utils/esercizio.util';
 import { RunGoal, normalizeRunGoal } from '../../models/run.model';
 import { senzaCaselleVuote } from '../../core/utils/diet-empty.util';
-import { TipoDieta } from '../../core/utils/dieta-ciclo.util';
+import { PianiOnOff, TipoDieta, pianiOnOff } from '../../core/utils/dieta-ciclo.util';
+import { TipoGiorno } from '../../core/utils/calendario.util';
 import { todayLocalISO } from '../../core/utils/date.util';
 import { FoodItem, DietPlan, NamedMeal, MealCombination, SupplementItem, newDietPlan, newNamedMeal, newCombination, FoodCategory, FOOD_CATEGORIES, FOOD_CATEGORY_LABELS } from '../../models/diet.model';
 import { ProtocolBuilderStateService } from '../../services/protocol-builder-state.service';
@@ -907,6 +908,7 @@ export class ProtocolloBuilderComponent implements OnInit, OnDestroy, DoCheck {
     event.stopPropagation();
     if (!this.protocol) return;
     this.protocol.diet = this.protocol.diet.filter(p => p.id !== plan.id);
+    this.dimenticaPiano(plan.id);
     if (this.editingPlan?.id === plan.id) this.editingPlan = null;
   }
 
@@ -915,6 +917,7 @@ export class ProtocolloBuilderComponent implements OnInit, OnDestroy, DoCheck {
     if (!this.protocol || !this.editingPlan) return;
     const id = this.editingPlan.id;
     this.protocol.diet = this.protocol.diet.filter(p => p.id !== id);
+    this.dimenticaPiano(id);
     this.editingPlan = null;
     this.editingMeal = null;
     this.cdr.detectChanges();
@@ -940,9 +943,54 @@ export class ProtocolloBuilderComponent implements OnInit, OnDestroy, DoCheck {
    * a ON/OFF non si scrive, e un ON/OFF scelto e poi lasciato com'era non e'
    * una modifica da salvare.
    */
-  private cicloDaSalvare(): { dietType: TipoDieta; dietCycleStart: string | null } {
+  private cicloDaSalvare(): { dietType: TipoDieta; dietCycleStart: string | null; dietTrainingPlanId?: string | null; dietRestPlanId?: string | null } {
     const tipo = this.tipoDieta;
-    return { dietType: tipo, dietCycleStart: tipo === 'ciclica' ? this.protocol?.dietCycleStart || null : null };
+    // I piani dell'allenamento e del riposo contano solo nell'ON/OFF, e solo se scelti:
+    // senza scelta si leggono dal nome (vedi pianiOnOff), e non c'e' niente da scrivere.
+    const onoff = tipo === 'onoff';
+    return {
+      dietType: tipo,
+      dietCycleStart: tipo === 'ciclica' ? this.protocol?.dietCycleStart || null : null,
+      dietTrainingPlanId: onoff ? this.protocol?.dietTrainingPlanId : undefined,
+      dietRestPlanId: onoff ? this.protocol?.dietRestPlanId : undefined
+    };
+  }
+
+  // --- Quale piano seguire, nell'ON/OFF ---
+
+  /** Il piano dei giorni di allenamento e quello dei giorni di riposo, come li vede l'app: scelti o letti dal nome. */
+  get pianiGiorni(): PianiOnOff {
+    const p = this.protocol;
+    return pianiOnOff(p?.diet ?? [], { allenamento: p?.dietTrainingPlanId, riposo: p?.dietRestPlanId });
+  }
+
+  /** L'id per il selettore: stringa vuota per "Nessuno". */
+  pianoDi(tipo: TipoGiorno): string {
+    return this.pianiGiorni[tipo] ?? '';
+  }
+
+  /** Sceglie il piano di un tipo di giorno. Lo stesso piano non vale per tutti e due: se era dell'altro, l'altro resta senza. */
+  scegliPiano(tipo: TipoGiorno, ev: Event): void {
+    if (!this.protocol) return;
+    const valore = (ev as CustomEvent<{ value?: string | null }>).detail?.value ?? '';
+    const id = valore === '' ? null : valore;
+    if (id !== null && !this.protocol.diet.some(p => p.id === id)) return;
+    const altro: TipoGiorno = tipo === 'allenamento' ? 'riposo' : 'allenamento';
+    const attuali = this.pianiGiorni;
+    if (id === attuali[tipo]) return;
+    const scrivi = (t: TipoGiorno, v: string | null) => {
+      if (t === 'allenamento') this.protocol!.dietTrainingPlanId = v;
+      else this.protocol!.dietRestPlanId = v;
+    };
+    scrivi(tipo, id);
+    if (id !== null && attuali[altro] === id) scrivi(altro, null);
+  }
+
+  /** Un piano eliminato non puo' restare il piano di un tipo di giorno: si torna a leggerlo dal nome. */
+  private dimenticaPiano(id: string): void {
+    if (!this.protocol) return;
+    if (this.protocol.dietTrainingPlanId === id) this.protocol.dietTrainingPlanId = undefined;
+    if (this.protocol.dietRestPlanId === id) this.protocol.dietRestPlanId = undefined;
   }
 
   /** La seconda riga di un piano nell'elenco: quanti pasti e quanti alimenti. */

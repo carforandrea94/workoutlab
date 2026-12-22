@@ -26,6 +26,13 @@ export interface Protocol {
   dietType?: TipoDieta;
   /** yyyy-mm-dd: il giorno del primo piano, per la dieta ciclica. */
   dietCycleStart?: string | null;
+  /**
+   * Nell'ON/OFF: l'id del piano da seguire nei giorni di allenamento e in quelli
+   * di riposo (vedi pianiOnOff). Assente = non scelto, si legge dal nome ("ON",
+   * "OFF"); null = scelto "nessuno".
+   */
+  dietTrainingPlanId?: string | null;
+  dietRestPlanId?: string | null;
   /** Obiettivo di corsa settimanale. Facoltativo: i protocolli creati prima
    *  che la sezione Corsa esistesse non ce l'hanno, e non tutti corrono. Assente = sezione Corsa senza obiettivi, solo registro. */
   running?: RunGoal;

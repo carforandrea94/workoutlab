@@ -251,6 +251,123 @@ describe('ProtocolloBuilderComponent — disegno vero', () => {
     });
   });
 
+  describe('quale piano seguire, nell\'ON/OFF', () => {
+    const pasto = (id: string) => ({ id, name: 'Colazione', combinations: [{ id: id + 'c', label: 'Base', carb: null, protein: null, fat: null }], alternatives: { carb: [], protein: [], fat: [] } });
+    const tre = [
+      { id: 'on', name: 'Giorno ON', meals: [pasto('m1')] },
+      { id: 'off', name: 'Giorno OFF', meals: [pasto('m2')] },
+      { id: 'rif', name: 'Rifeed', meals: [pasto('m3')] }
+    ];
+    const testo = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+
+    async function inDieta(extra: Partial<Protocol> = {}) {
+      const m = await monta({ diet: tre as any, ...extra });
+      m.c.vaAScheda('dieta');
+      m.aggiorna();
+      const sel = (tipo: 'allenamento' | 'riposo') => m.root.querySelector<HTMLElement & { value?: string }>(`ion-select.piano-${tipo}`);
+      // Come il tocco: l'evento parte dal selettore vero.
+      const scegli = (tipo: 'allenamento' | 'riposo', value: string) => {
+        sel(tipo)!.dispatchEvent(new CustomEvent('ionChange', { detail: { value }, bubbles: true }));
+        m.aggiorna();
+      };
+      const salvato = () => (m.protocolSvc.update.mock.calls.at(-1) as any[])[1];
+      return { ...m, sel, scegli, salvato };
+    }
+
+    it('con piani da scegliere compaiono i due selettori, uno per tipo di giorno, con "Nessuno" fra le voci', async () => {
+      const { root, sel } = await inDieta();
+      // Il testo di un'etichetta Ionic sta nell'HTML: il suo textContent, qui, e' vuoto.
+      expect(Array.from(root.querySelectorAll('ion-list-header.sezione ion-label')).map(l => l.innerHTML.replace(/<!--.*?-->/g, '').trim())).toContain('Quale piano seguire');
+      expect(sel('allenamento')!.getAttribute('label')).toBe('Giorni di allenamento');
+      expect(sel('riposo')!.getAttribute('label')).toBe('Giorni di riposo');
+      expect(Array.from(sel('allenamento')!.querySelectorAll('ion-select-option')).map(testo)).toEqual(['Nessuno', 'Giorno ON', 'Giorno OFF', 'Rifeed']);
+    });
+
+    it('senza una scelta si leggono dal nome: ON per l\'allenamento, OFF per il riposo, e non e\' una modifica', async () => {
+      const { sel, c } = await inDieta();
+      expect(sel('allenamento')!.value).toBe('on');
+      expect(sel('riposo')!.value).toBe('off');
+      expect(c.protocol!.dietTrainingPlanId).toBeUndefined();
+      expect(c.haModificheNonSalvate()).toBe(false);
+    });
+
+    it('scegliere un piano lo scrive nel protocollo ed e\' una modifica da salvare', async () => {
+      const { scegli, c, salvato } = await inDieta();
+      scegli('allenamento', 'rif');
+      expect(c.protocol!.dietTrainingPlanId).toBe('rif');
+      expect(c.haModificheNonSalvate()).toBe(true);
+      await c.save(false);
+      expect(salvato()).toMatchObject({ dietTrainingPlanId: 'rif' });
+    });
+
+    it('lo stesso piano non vale per tutti e due: chi lo aveva resta senza', async () => {
+      const { scegli, c, sel } = await inDieta();
+      scegli('riposo', 'on');
+      expect(c.protocol!.dietRestPlanId).toBe('on');
+      expect(c.protocol!.dietTrainingPlanId).toBeNull();
+      expect(sel('allenamento')!.value).toBe('');
+    });
+
+    it('"Nessuno" lascia quel tipo di giorno senza piano consigliato, anche se il nome direbbe altro', async () => {
+      const { scegli, c, salvato } = await inDieta();
+      scegli('riposo', '');
+      expect(c.protocol!.dietRestPlanId).toBeNull();
+      await c.save(false);
+      expect(salvato()).toMatchObject({ dietRestPlanId: null });
+    });
+
+    it('un valore che non e\' un piano non cambia niente', async () => {
+      const { scegli, c } = await inDieta();
+      scegli('allenamento', 'inventato');
+      expect(c.protocol!.dietTrainingPlanId).toBeUndefined();
+    });
+
+    it('un protocollo che non ha toccato le scelte salva senza scriverle', async () => {
+      const { c, salvato } = await inDieta();
+      await c.save(false);
+      expect(salvato().dietTrainingPlanId).toBeUndefined();
+      expect(salvato().dietRestPlanId).toBeUndefined();
+    });
+
+    it('eliminare il piano scelto torna a leggerlo dal nome', async () => {
+      const { c, scegli, aggiorna, sel, root } = await inDieta();
+      scegli('allenamento', 'rif');
+      expect(sel('allenamento')!.value).toBe('rif');
+      // Come il tocco: la riga si fa scorrere e si preme "Elimina".
+      const elimina = Array.from(root.querySelectorAll<HTMLElement>('ion-item-sliding')).find(r => testo(r.querySelector('ion-label h2')) === 'Rifeed')!
+        .querySelector<HTMLElement>('ion-item-option.elimina')!;
+      elimina.click();
+      aggiorna();
+      expect(c.protocol!.diet.map(p => p.id)).toEqual(['on', 'off']);
+      expect(c.protocol!.dietTrainingPlanId).toBeUndefined();
+      expect(sel('allenamento')!.value).toBe('on');
+    });
+
+    it('con la dieta ciclica non c\'e\': il piano va in fila col calendario, non con l\'allenamento', async () => {
+      const { root } = await inDieta({ dietType: 'ciclica', dietCycleStart: '2026-10-20' });
+      expect(root.querySelector('ion-list.piano-giorni')).toBeNull();
+    });
+
+    it('e c\'e\' nell\'ON/OFF', async () => {
+      const { root } = await inDieta();
+      expect(root.querySelector('ion-list.piano-giorni')).not.toBeNull();
+    });
+
+    it('senza piani non c\'e\' niente da scegliere', async () => {
+      const { root } = await inDieta({ diet: [] });
+      expect(root.querySelector('ion-list.piano-giorni')).toBeNull();
+    });
+
+    it('passando alla ciclica le scelte non si salvano', async () => {
+      const { c, scegli, root, aggiorna, salvato } = await inDieta();
+      scegli('allenamento', 'rif');
+      root.querySelector('ion-segment.tipo-dieta')!.dispatchEvent(new CustomEvent('ionChange', { detail: { value: 'ciclica' }, bubbles: true }));
+      aggiorna();
+      await c.save(false);
+      expect(salvato().dietTrainingPlanId).toBeUndefined();
+    });
+  });
+
   describe('testata', () => {
     it('sull\'elenco: freccia di sistema e titolo "Protocollo"', async () => {
       const { root, titolo, freccia } = await monta();

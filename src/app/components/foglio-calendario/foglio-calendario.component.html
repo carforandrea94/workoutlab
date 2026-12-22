@@ -1,0 +1,63 @@
+<ion-modal class="sheet-modal foglio-calendario" [isOpen]="aperto()"
+  [breakpoints]="[0, 1]" [initialBreakpoint]="1"
+  (willPresent)="preparaFoglio()" (didDismiss)="chiudi.emit()">
+  <ng-template>
+    <div class="bottomsheet">
+      <div class="cal-testata">
+        <div class="cal-mese">
+          <button type="button" class="cal-freccia" aria-label="Mese precedente" (click)="precedente()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+          </button>
+          <h2 class="cal-titolo">{{ titolo() }}</h2>
+          <button type="button" class="cal-freccia" aria-label="Mese successivo" (click)="successivo()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+          </button>
+        </div>
+        <button type="button" class="cal-fine" (click)="chiudi.emit()">Fine</button>
+      </div>
+
+      <!-- Le intestazioni riempiono la colonna: tutti i martedi' da oggi in poi -->
+      <div class="cal-colonne">
+        @for (c of colonne; track c.testo; let i = $index) {
+          <button type="button" class="cal-colonna" [attr.aria-label]="c.aria" (click)="riempiColonna(i)">{{ c.testo }}</button>
+        }
+      </div>
+
+      <div class="cal-griglia">
+        @for (c of caselle(); track trackCasella($index, c)) {
+          @if (c; as g) {
+            <button type="button" class="cal-giorno" [attr.data-stato]="g.stato" [class.modificabile]="g.modificabile"
+              [class.appena]="g.appenaCambiato" [disabled]="!g.modificabile" [attr.aria-label]="g.aria" (click)="tocca(g)">
+              <span class="cal-cerchio">{{ g.numero }}</span>
+              <span class="cal-tag">{{ g.tag }}</span>
+            </button>
+          } @else {
+            <span class="cal-vuoto"></span>
+          }
+        }
+      </div>
+
+      <div class="cal-ultima" aria-live="polite">
+        @if (calendario.ultima(); as u) {
+          <span class="cal-ultima-testo">{{ u.etichetta }}</span>
+          <button type="button" class="cal-annulla" (click)="annulla()">Annulla</button>
+        } @else {
+          <span class="cal-ultima-testo">Ogni tocco vale subito.</span>
+        }
+      </div>
+
+      <div class="cal-pennello">
+        <div class="cal-pennello-testa">
+          <span class="cal-pennello-nome">Pennello</span>
+          <span class="cal-pennello-valore">{{ descrizionePennello() }}</span>
+        </div>
+        <div class="cal-scelte" role="radiogroup" aria-label="Allenamento da assegnare">
+          @for (s of scelte(); track s.dayId ?? 'riposo') {
+            <button type="button" role="radio" class="cal-scelta" [attr.aria-checked]="s.scelto" (click)="scegli(s.dayId)">{{ s.testo }}</button>
+          }
+        </div>
+        <p class="cal-aiuto">Tocca un giorno per assegnarlo, o Lun, Mar… per tutta la colonna da oggi.</p>
+      </div>
+    </div>
+  </ng-template>
+</ion-modal>

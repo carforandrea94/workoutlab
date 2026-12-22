@@ -62,13 +62,19 @@ export interface AppState {
   pastiGiorni: Record<string, PastiGiorno> | null;
   /** Il lunedi' della settimana il cui bilancio e' stato letto: fino al lunedi' dopo la card non torna. */
   bilancioLetto: string | null;
+  /**
+   * Il calendario degli allenamenti: per ogni data (yyyy-mm-dd) il giorno della
+   * scheda che si fa. Solo i giorni in cui ci si allena: senza voce e' riposo
+   * (vedi calendario.util). Si scrive una data per volta, in dot-notation.
+   */
+  calendario: Record<string, string> | null;
 }
 
 /** Finestra di silenzio fra due segnalazioni di scrittura fallita. */
 const WRITE_ERROR_QUIET_MS = 5000;
 
 function emptyState(): AppState {
-  return { workoutDrafts: {}, restOverrides: {}, measureDraft: null, shoppingChecked: {}, shoppingCustomItems: [], workoutViewMode: 'list', dietViewMode: 'list', mealsCompletion: null, themeMode: null, activeWorkoutSession: null, loadPercent: null, obiettivo: null, pastiGiorni: null, bilancioLetto: null };
+  return { workoutDrafts: {}, restOverrides: {}, measureDraft: null, shoppingChecked: {}, shoppingCustomItems: [], workoutViewMode: 'list', dietViewMode: 'list', mealsCompletion: null, themeMode: null, activeWorkoutSession: null, loadPercent: null, obiettivo: null, pastiGiorni: null, bilancioLetto: null, calendario: null };
 }
 
 /**
@@ -156,6 +162,30 @@ export class AppStateService {
         await updateDoc(this.ref(), { [path]: cleanValue } as any);
         this.invalidateCache();
       } catch (e) { this.reportWriteFailure(path, e); }
+    })());
+  }
+
+  /**
+   * Piu' campi annidati in una scrittura sola (dot-notation). Il valore null
+   * toglie il campo, invece di scriverci un null: un giorno di riposo nel
+   * calendario e' una data che non c'e', non una data vuota. Serve a chi cambia
+   * tanti campi insieme (una colonna intera di giorni) senza una scrittura per
+   * ognuno.
+   */
+  patchFields(fields: Record<string, unknown>): Promise<void> {
+    const percorsi = Object.keys(fields);
+    if (percorsi.length === 0) return Promise.resolve();
+    const aggiornamenti: Record<string, unknown> = {};
+    for (const percorso of percorsi) {
+      const v = fields[percorso];
+      aggiornamenti[percorso] = v === null ? deleteField() : sanitizeForFirestore(v);
+    }
+    return this.zoneFix.run((async () => {
+      try {
+        await this.ensureDoc();
+        await updateDoc(this.ref(), aggiornamenti as any);
+        this.invalidateCache();
+      } catch (e) { this.reportWriteFailure(percorsi.length === 1 ? percorsi[0] : `${percorsi.length} campi`, e); }
     })());
   }
 
