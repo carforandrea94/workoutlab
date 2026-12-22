@@ -2,14 +2,6 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AppStateService } from './app-state.service';
 import { Calendario, Modifiche, applica, indietro, normalizzaCalendario } from '../core/utils/calendario.util';
 
-/** L'ultima modifica fatta, per poterla annullare: la riga "Mer 23 -> Giorno 2 · Annulla" del foglio. */
-export interface UltimaModifica {
-  /** Cosa e' cambiato, scritto per chi legge. */
-  etichetta: string;
-  /** Com'erano quelle date prima: riapplicate, tolgono la modifica. */
-  prima: Modifiche;
-}
-
 /** Il campo del documento di stato dove sta il calendario. */
 const CAMPO = 'calendario';
 
@@ -17,11 +9,10 @@ const CAMPO = 'calendario';
  * Il calendario degli allenamenti, in memoria e su Firestore (vedi calendario.util
  * per cosa contiene).
  *
- * Ogni modifica si vede subito e si scrive subito: l'utente fissa e cambia i
- * giorni un po' alla volta nell'arco del mese, e un "Salva" in fondo sarebbe un
- * passo in piu' che si dimentica. Se la scrittura fallisce il calendario torna
- * com'era, e AppStateService lo ha gia' detto con un avviso: meglio un giorno
- * che non cambia che uno che sembra cambiato e non lo e'.
+ * Le modifiche si decidono nel foglio, un po' alla volta, e si salvano insieme:
+ * qui arrivano gia' decise e si scrivono in una scrittura sola. Se la scrittura
+ * fallisce il calendario torna com'era, e AppStateService lo ha gia' detto con un
+ * avviso: meglio un giorno che non cambia che uno che sembra cambiato e non lo e'.
  */
 @Injectable({ providedIn: 'root' })
 export class CalendarioService {
@@ -31,8 +22,6 @@ export class CalendarioService {
   readonly piano = signal<Calendario>({});
   /** Il calendario e' stato letto almeno una volta. */
   readonly caricato = signal(false);
-  /** L'ultima modifica, finche' non se ne fa un'altra o la si annulla. */
-  readonly ultima = signal<UltimaModifica | null>(null);
 
   private inFlight: Promise<void> | null = null;
 
@@ -59,36 +48,15 @@ export class CalendarioService {
    * risultato e' false se la scrittura e' fallita (e il calendario e' tornato
    * com'era).
    */
-  async modifica(modifiche: Modifiche, etichetta: string): Promise<boolean> {
+  async modifica(modifiche: Modifiche): Promise<boolean> {
     if (Object.keys(modifiche).length === 0) return true;
     const prima = indietro(this.piano(), modifiche);
-    const memoria: UltimaModifica = { etichetta, prima };
-    this.piano.set(applica(this.piano(), modifiche));
-    this.ultima.set(memoria);
-    try {
-      await this.appState.patchFields(this.scrittura(modifiche));
-      return true;
-    } catch {
-      this.piano.set(applica(this.piano(), prima));
-      if (this.ultima() === memoria) this.ultima.set(null);
-      return false;
-    }
-  }
-
-  /** Toglie l'ultima modifica, rimettendo le date com'erano. */
-  async annulla(): Promise<boolean> {
-    const u = this.ultima();
-    if (!u) return true;
-    this.ultima.set(null);
-    const modifiche = u.prima;
-    const prima = indietro(this.piano(), modifiche);
     this.piano.set(applica(this.piano(), modifiche));
     try {
       await this.appState.patchFields(this.scrittura(modifiche));
       return true;
     } catch {
       this.piano.set(applica(this.piano(), prima));
-      this.ultima.set(u);
       return false;
     }
   }

@@ -2252,17 +2252,19 @@ ion-button.googlebtn .googlelogo{flex-shrink:0;display:block;margin-right:10px;}
 .cal-punto[data-stato="vuoto"]{visibility:hidden;}
 .cal-punto[data-stato="riposo"]{width:4px;height:4px;margin:3px;background:var(--restbar-off);}
 .cal-punto[data-stato="fatto"]{background:var(--accent);}
-.cal-punto[data-stato="oggi"]{border:1.5px solid var(--accent);box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent);}
+.cal-punto[data-stato="oggi"]{border:1.5px solid var(--accent);}
 .cal-punto[data-stato="in-programma"]{border:1.5px solid var(--accent);}
 .cal-punto[data-stato="saltato"]{border:1.5px dashed var(--ink-subdued);}
+/* Oggi si vede sempre, anche se e' un giorno di riposo: l'alone sporge di 3 px, meno dello spazio fra i punti. */
+.cal-punto[data-oggi="si"]{box-shadow:0 0 0 1.5px var(--surface-card),0 0 0 3px var(--accent);}
+.cal-punto[data-stato="riposo"][data-oggi="si"]{background:var(--accent);}
 
-.foglio-calendario .bottomsheet{padding-top:14px;}
-.cal-testata{display:flex;align-items:center;justify-content:space-between;min-height:44px;}
+.foglio-calendario .bottomsheet{padding-top:14px;max-height:92vh;overflow-y:auto;}
+.cal-testata{display:flex;align-items:center;justify-content:center;min-height:44px;}
 .cal-mese{display:flex;align-items:center;}
 .cal-titolo{margin:0 2px;font-size:var(--text-xl);font-weight:700;letter-spacing:-.01em;color:var(--label);}
 .cal-freccia{width:40px;height:44px;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center;color:var(--accent);}
 .cal-freccia svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
-.cal-fine{min-width:44px;height:44px;border:0;background:none;padding:0;color:var(--accent);font:inherit;font-size:var(--text-lg);font-weight:600;}
 .cal-colonne{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
 .cal-colonna{height:44px;border:0;background:none;padding:0;color:var(--accent);font:inherit;font-size:var(--text-2xs);font-weight:600;text-align:center;}
 .cal-griglia{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:2px;}
@@ -2273,26 +2275,33 @@ ion-button.googlebtn .googlelogo{flex-shrink:0;display:block;margin-right:10px;}
 .cal-giorno[data-stato="riposo"] .cal-cerchio{color:var(--label-3);}
 .cal-giorno[data-stato="riposo"].modificabile .cal-cerchio{background:var(--surface-raise);color:var(--label);}
 .cal-giorno[data-stato="in-programma"] .cal-cerchio{border-color:var(--accent);color:var(--label);font-weight:600;}
-.cal-giorno[data-stato="oggi"] .cal-cerchio{border:2px solid var(--accent);background:var(--accent-dim);color:var(--label);font-weight:800;}
+.cal-giorno[data-stato="oggi"] .cal-cerchio{border:2px solid var(--accent);color:var(--label);font-weight:800;}
 .cal-giorno[data-stato="fatto"] .cal-cerchio{border-color:var(--accent);background:var(--accent);color:var(--accent-contrast);font-weight:700;}
 .cal-giorno[data-stato="saltato"] .cal-cerchio{border-style:dashed;border-color:var(--ink-subdued);color:var(--label-3);}
-.cal-giorno.appena .cal-cerchio{box-shadow:0 0 0 2px var(--surface-card),0 0 0 4px var(--accent);}
+/* Oggi: il numero e la scritta sotto d'accento, e il cerchio tinto, qualunque sia lo stato. */
+.cal-giorno[data-oggi="si"][data-stato] .cal-cerchio{background:var(--accent-dim);color:var(--accent);font-weight:800;}
+.cal-giorno[data-oggi="si"][data-stato="fatto"] .cal-cerchio{background:var(--accent);color:var(--accent-contrast);}
+.cal-giorno[data-oggi="si"] .cal-tag{color:var(--accent);font-weight:700;}
+/* Oggi, se sotto il numero non c'e' un allenamento da scrivere, ha un punto d'accento: un segno, non una parola. */
+.cal-giorno[data-oggi="si"] .cal-tag:empty::after{content:"";display:block;width:4px;height:4px;margin:4px auto 0;border-radius:50%;background:var(--accent);}
+/* Il giorno scelto: l'anello esterno, che non si confonde con lo stato (anello o pieno). */
+.cal-giorno.scelto .cal-cerchio{box-shadow:0 0 0 2px var(--surface-card),0 0 0 4px var(--accent);}
 .cal-giorno.modificabile:active .cal-cerchio{transform:scale(var(--press-scale-small));}
 .cal-tag{height:12px;font-size:var(--text-2xs);line-height:12px;font-weight:600;color:var(--label-3);}
-.cal-giorno[data-stato="oggi"] .cal-tag{color:var(--label);}
-.cal-ultima{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:0 4px;font-size:var(--text-xs);color:var(--label-2);}
-.cal-ultima-testo{min-width:0;}
-.cal-annulla{height:44px;margin:-6px 0;border:0;background:none;padding:0 4px;color:var(--accent);font:inherit;font-size:var(--text-sm);font-weight:600;flex:none;}
-.cal-pennello{margin-top:8px;padding:12px;border-radius:var(--r-lg);background:var(--surface-raise);border:1px solid var(--border-line);}
-.cal-pennello-testa{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:20px;}
-.cal-pennello-nome{font-size:var(--text-sm);font-weight:600;color:var(--label);}
-.cal-pennello-valore{min-width:0;font-size:var(--text-sm);color:var(--label-2);}
-.cal-scelte{display:flex;gap:6px;margin-top:8px;overflow-x:auto;}
+.cal-pannello{margin-top:10px;padding:12px;border-radius:var(--r-lg);background:var(--surface-raise);border:1px solid var(--border-line);}
+.cal-pannello p{margin:0;}
+.cal-pannello-titolo{font-size:var(--text-md);font-weight:600;color:var(--label);}
+.cal-pannello-sotto{margin-top:2px !important;font-size:var(--text-sm);line-height:1.35;color:var(--label-2);}
+.cal-pannello-dieta{margin-top:2px !important;font-size:var(--text-xs);line-height:1.35;color:var(--label-2);}
+.cal-scelte{display:flex;gap:6px;margin-top:10px;overflow-x:auto;}
 .cal-scelta{flex:1 0 56px;height:44px;border:0;border-radius:var(--r-md);background:var(--surface-raise-2);color:var(--label-2);font:inherit;font-size:var(--text-md);font-weight:600;transition:transform .12s ease-out,background-color .15s ease,color .15s ease;}
-.cal-scelta[aria-checked="true"]{background:var(--accent);color:var(--accent-contrast);font-weight:700;}
-.cal-scelta:active{transform:scale(var(--press-scale-small));}
-.cal-aiuto{margin:8px 0 0;font-size:var(--text-xs);line-height:1.35;color:var(--label-2);}
-@media (prefers-reduced-motion: reduce){.cal-cerchio,.cal-scelta{transition:none;}.cal-giorno.modificabile:active .cal-cerchio,.cal-scelta:active{transform:none;}}
+.cal-scelta[aria-pressed="true"]{background:var(--accent);color:var(--accent-contrast);font-weight:700;}
+.cal-scelta:disabled{opacity:.4;}
+.cal-scelta:not(:disabled):active{transform:scale(var(--press-scale-small));}
+.cal-aiuto{margin-top:8px !important;font-size:var(--text-xs);line-height:1.35;color:var(--label-2);}
+.cal-riepilogo{margin:10px 4px 0;min-height:18px;font-size:var(--text-xs);line-height:1.35;color:var(--label-2);}
+.foglio-calendario .confirmbtns{margin-top:6px;}
+@media (prefers-reduced-motion: reduce){.cal-cerchio,.cal-scelta{transition:none;}.cal-giorno.modificabile:active .cal-cerchio,.cal-scelta:not(:disabled):active{transform:none;}}
 
 /* La Dieta ON/OFF: il piano che il calendario consiglia oggi, col perche', e la via per cambiare gli allenamenti. */
 .consiglio-nota{margin-bottom:0;}

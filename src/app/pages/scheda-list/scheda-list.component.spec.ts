@@ -539,6 +539,15 @@ describe('SchedaListComponent — il mese', () => {
     expect(p[23]).toBe('riposo');
   });
 
+  it('oggi si vede sempre, anche se e\' un giorno di riposo: il suo punto ha il segno di oggi, e uno solo', () => {
+    const { riga } = monta({ piano: { '2026-12-22': 'd2' } });
+    const oggi = Array.from(riga.querySelectorAll<HTMLElement>('.cal-punto[data-oggi="si"]'));
+    expect(oggi).toHaveLength(1);
+    expect(oggi[0].getAttribute('data-stato')).toBe('riposo');
+    // La riga ha 35 punti: il 21 dicembre e' il ventiduesimo (dicembre comincia di martedi').
+    expect(Array.from(riga.querySelectorAll('.cal-punto')).indexOf(oggi[0])).toBe(21);
+  });
+
   it('dice quanti ne ha fatti su quanti, e cosa c\'e\' oggi su una riga sua: un nome lungo non va a capo accanto ai puntini', () => {
     const { frase, oggi } = monta({ piano, sedute: [seduta('d1', '2026-12-01'), seduta('d2', '2026-12-03')] });
     expect(frase).toBe('2 fatti su 5');

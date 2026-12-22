@@ -4,8 +4,8 @@ import { AppStateService } from './app-state.service';
 import { CalendarioService } from './calendario.service';
 
 /**
- * Il calendario si cambia un po' alla volta: ogni modifica si vede subito e si
- * scrive subito, e se la scrittura fallisce il calendario torna com'era.
+ * Le modifiche arrivano gia' decise e si scrivono in una volta sola; se la
+ * scrittura fallisce il calendario torna com'era.
  */
 describe('CalendarioService', () => {
   let stato: { calendario: Record<string, string> | null };
@@ -74,7 +74,7 @@ describe('CalendarioService', () => {
       load.mockImplementationOnce(() => new Promise(r => { rispondi = r; }));
       const s = servizio();
       const lettura = s.carica();
-      await s.modifica({ '2026-12-22': 'day3' }, 'Mar 22');
+      await s.modifica({ '2026-12-22': 'day3' });
       rispondi(stato);
       await lettura;
       expect(s.piano()['2026-12-22']).toBe('day3');
@@ -88,7 +88,7 @@ describe('CalendarioService', () => {
       patchFields.mockImplementationOnce(() => new Promise<void>(r => { finisci = r; }));
       const s = servizio();
       await s.carica();
-      const fatto = s.modifica({ '2026-12-23': 'day2' }, 'Mer 23 → Giorno 3');
+      const fatto = s.modifica({ '2026-12-23': 'day2' });
       expect(s.piano()['2026-12-23']).toBe('day2');
       finisci();
       expect(await fatto).toBe(true);
@@ -97,7 +97,7 @@ describe('CalendarioService', () => {
     it('scrive una data per campo, in una scrittura sola, e null per il riposo', async () => {
       const s = servizio();
       await s.carica();
-      await s.modifica({ '2026-12-23': 'day2', '2026-12-22': null }, 'x');
+      await s.modifica({ '2026-12-23': 'day2', '2026-12-22': null });
       expect(patchFields).toHaveBeenCalledTimes(1);
       expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-23': 'day2', 'calendario.2026-12-22': null });
       expect(s.piano()).toEqual({ '2026-12-21': 'day0', '2026-12-23': 'day2' });
@@ -106,67 +106,16 @@ describe('CalendarioService', () => {
     it('niente da cambiare, niente scrittura', async () => {
       const s = servizio();
       await s.carica();
-      expect(await s.modifica({}, 'x')).toBe(true);
+      expect(await s.modifica({})).toBe(true);
       expect(patchFields).not.toHaveBeenCalled();
-      expect(s.ultima()).toBeNull();
     });
 
-    it('si ricorda l\'ultima modifica, con com\'erano le date', async () => {
-      const s = servizio();
-      await s.carica();
-      await s.modifica({ '2026-12-22': 'day3', '2026-12-23': 'day2' }, 'Mar 22 e Mer 23');
-      expect(s.ultima()).toEqual({ etichetta: 'Mar 22 e Mer 23', prima: { '2026-12-22': 'day1', '2026-12-23': null } });
-    });
-
-    it('se la scrittura fallisce il calendario torna com\'era e non c\'e\' niente da annullare', async () => {
+    it('se la scrittura fallisce il calendario torna com\'era', async () => {
       patchFields.mockRejectedValueOnce(new Error('offline'));
       const s = servizio();
       await s.carica();
-      expect(await s.modifica({ '2026-12-23': 'day2', '2026-12-22': null }, 'x')).toBe(false);
+      expect(await s.modifica({ '2026-12-23': 'day2', '2026-12-22': null })).toBe(false);
       expect(s.piano()).toEqual({ '2026-12-21': 'day0', '2026-12-22': 'day1' });
-      expect(s.ultima()).toBeNull();
-    });
-  });
-
-  describe('annullare', () => {
-    it('rimette le date com\'erano e le riscrive', async () => {
-      const s = servizio();
-      await s.carica();
-      await s.modifica({ '2026-12-22': 'day3', '2026-12-23': 'day2' }, 'x');
-      patchFields.mockClear();
-      expect(await s.annulla()).toBe(true);
-      expect(s.piano()).toEqual({ '2026-12-21': 'day0', '2026-12-22': 'day1' });
-      expect(patchFields).toHaveBeenCalledWith({ 'calendario.2026-12-22': 'day1', 'calendario.2026-12-23': null });
-      expect(s.ultima()).toBeNull();
-    });
-
-    it('una volta sola: la seconda non fa niente', async () => {
-      const s = servizio();
-      await s.carica();
-      await s.modifica({ '2026-12-23': 'day2' }, 'x');
-      await s.annulla();
-      patchFields.mockClear();
-      expect(await s.annulla()).toBe(true);
-      expect(patchFields).not.toHaveBeenCalled();
-    });
-
-    it('senza modifiche non c\'e\' niente da annullare', async () => {
-      const s = servizio();
-      await s.carica();
-      expect(await s.annulla()).toBe(true);
-      expect(patchFields).not.toHaveBeenCalled();
-    });
-
-    it('se la scrittura fallisce resta com\'era prima di annullare, e si puo\' riprovare', async () => {
-      const s = servizio();
-      await s.carica();
-      await s.modifica({ '2026-12-23': 'day2' }, 'x');
-      patchFields.mockRejectedValueOnce(new Error('offline'));
-      expect(await s.annulla()).toBe(false);
-      expect(s.piano()['2026-12-23']).toBe('day2');
-      expect(s.ultima()).not.toBeNull();
-      expect(await s.annulla()).toBe(true);
-      expect(s.piano()['2026-12-23']).toBeUndefined();
     });
   });
 });
