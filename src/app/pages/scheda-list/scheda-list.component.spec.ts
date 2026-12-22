@@ -8,6 +8,7 @@ import { WorkoutStateService } from '../../services/workout-state.service';
 import { AppStateService } from '../../services/app-state.service';
 import { WeeklyProgressService } from '../../services/weekly-progress.service';
 import { WorkoutSessionStateService } from '../../services/workout-session-state.service';
+import { CalendarioService } from '../../services/calendario.service';
 
 /**
  * La scheda non lega i giorni ai giorni della settimana: "oggi" non esiste, esiste
@@ -105,9 +106,9 @@ describe('SchedaListComponent — la testata della settimana', () => {
   const pulisci = (el: Element | null) => el?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
   const testata = (root: HTMLElement) => ({
     // La riga della settimana del programma; sotto c'e' quella delle settimane di fila.
-    label: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza) ion-label h2')),
-    sub: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza) ion-label p')) ?? '',
-    giorno: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza) ion-note')),
+    label: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza):not(.calendario-riga) ion-label h2')),
+    sub: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza):not(.calendario-riga) ion-label p')) ?? '',
+    giorno: pulisci(root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza):not(.calendario-riga) ion-note')),
     barra: root.querySelector<HTMLElement & { value?: number }>('ion-list.scheda-settimana ion-progress-bar')
   });
 
@@ -376,15 +377,16 @@ describe('SchedaListComponent — le settimane di fila', () => {
     expect(monta('2026-10-21', [seduta('d1', '2026-10-19')]).riga).toBeNull();
   });
 
-  it('senza la riga, la settimana del programma non ha separatore sotto', () => {
+  it('senza la riga delle settimane di fila la settimana del programma ha comunque il separatore: sotto c\'e\' il mese', () => {
     const { root } = monta('2026-10-21', []);
     const prima = root.querySelector('ion-list.scheda-settimana ion-item')!;
-    expect((prima as HTMLElement & { lines?: string }).lines).toBe('none');
+    expect((prima as HTMLElement & { lines?: string }).lines).toBe('inset');
+    expect(root.querySelector('ion-list.scheda-settimana ion-item.costanza')).toBeNull();
   });
 
   it('con la riga sotto, la settimana del programma ha il suo separatore', () => {
     const { root } = monta('2026-10-21', [...completa('2026-10-12', '2026-10-14', '2026-10-16')]);
-    const prima = root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza)')!;
+    const prima = root.querySelector('ion-list.scheda-settimana ion-item:not(.costanza):not(.calendario-riga)')!;
     expect((prima as HTMLElement & { lines?: string }).lines).toBe('inset');
   });
 });
@@ -417,7 +419,7 @@ describe('SchedaListComponent — a mezzanotte', () => {
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     const testo = (sel: string) => root.querySelector(sel)?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
-    const giorno = () => testo('ion-list.scheda-settimana ion-item:not(.costanza) ion-note');
+    const giorno = () => testo('ion-list.scheda-settimana ion-item:not(.costanza):not(.calendario-riga) ion-note');
     const frase = () => testo('ion-list.scheda-settimana ion-item.costanza p');
     expect(giorno()).toBe('Domenica');
     expect(frase()).toBeNull();
@@ -467,5 +469,129 @@ describe('SchedaListComponent — senza scheda', () => {
   it('con una scheda l\'invito non c\'e\'', () => {
     const { root } = monta([{ id: 'd1', label: 'Gambe', rec: '90"', ex: [{}] }]);
     expect(root.querySelector('app-invito-primo-avvio')).toBeNull();
+  });
+});
+
+/**
+ * Sotto la settimana del programma c'e' il mese: un puntino per giorno, e un
+ * tocco apre il calendario. Quando il mese e' pianificato i puntini dicono gia'
+ * com'e' andata e le settimane di fila non servono piu'.
+ */
+describe('SchedaListComponent — il mese', () => {
+  const giorni = [
+    { id: 'd1', label: 'Petto', rec: '90"', ex: [{}] },
+    { id: 'd2', label: 'Schiena', rec: '90"', ex: [{}] }
+  ];
+  const piano = { '2026-12-01': 'd1', '2026-12-03': 'd2', '2026-12-15': 'd1', '2026-12-21': 'd1', '2026-12-22': 'd2' };
+  const seduta = (dayId: string, date: string) => ({ dayId, date });
+
+  afterEach(() => vi.useRealTimers());
+
+  function monta(opzioni: { piano?: Record<string, string>; sedute?: { dayId: string; date: string }[]; oggi?: string } = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date((opzioni.oggi ?? '2026-12-21') + 'T10:00:00'));
+    TestBed.configureTestingModule({
+      imports: [SchedaListComponent],
+      providers: [
+        ...providerPagina(),
+        { provide: WorkoutDataService, useValue: { days: giorni, hasCustomProtocol: false, protocolName: '', WEEK_PLAN: [{ sets: 3, reps: 10 }] } },
+        { provide: WorkoutStateService, useValue: { currentWeek: 1 } },
+        { provide: AppStateService, useValue: { load: async () => ({ workoutDrafts: {} }) } },
+        { provide: WeeklyProgressService, useValue: { refresh: vi.fn(), isDone: () => false, sedute: () => opzioni.sedute ?? [] } },
+        { provide: WorkoutSessionStateService, useValue: { activeSession: signal<any>(null), isActiveForDay: () => false } },
+        { provide: CalendarioService, useValue: { piano: signal(opzioni.piano ?? {}), caricato: signal(true), carica: vi.fn(async () => undefined) } }
+      ]
+    });
+    const fixture = TestBed.createComponent(SchedaListComponent);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const riga = root.querySelector<HTMLElement>('ion-item.calendario-riga')!;
+    const testo = (sel: string) => riga.querySelector(sel)?.textContent!.replace(/\s+/g, ' ').trim() ?? null;
+    const punti = () => Array.from(riga.querySelectorAll<HTMLElement>('.cal-punto')).map(p => p.getAttribute('data-stato'));
+    return { fixture, root, riga, titolo: testo('h2'), frase: testo('p'), punti };
+  }
+
+  it('la riga porta il nome del mese e, senza giorni scelti, l\'invito', () => {
+    const { titolo, frase } = monta();
+    expect(titolo).toBe('Dicembre');
+    expect(frase).toBe('Scegli i giorni in cui ti alleni');
+  });
+
+  it('un puntino per giorno, a righe di sette dal lunedi\': dicembre ne ha 35, con i vuoti agli estremi', () => {
+    const { punti } = monta();
+    const p = punti();
+    expect(p).toHaveLength(35);
+    expect(p[0]).toBe('vuoto');
+    expect(p[1]).toBe('riposo');
+    expect(p.slice(32)).toEqual(['vuoto', 'vuoto', 'vuoto']);
+  });
+
+  it('fatto, saltato, oggi, in programma e riposo hanno ognuno il suo punto', () => {
+    const { punti } = monta({ piano, sedute: [seduta('d1', '2026-12-01')] });
+    const p = punti();
+    expect(p[1]).toBe('fatto');
+    expect(p[2]).toBe('riposo');
+    expect(p[3]).toBe('saltato');
+    expect(p[15]).toBe('saltato');
+    expect(p[21]).toBe('oggi');
+    expect(p[22]).toBe('in-programma');
+    expect(p[23]).toBe('riposo');
+  });
+
+  it('dice quanti ne ha fatti su quanti, e cosa c\'e\' oggi', () => {
+    const { frase } = monta({ piano, sedute: [seduta('d1', '2026-12-01'), seduta('d2', '2026-12-03')] });
+    expect(frase).toBe('2 fatti su 5 · oggi Petto');
+  });
+
+  it('con un solo allenamento fatto il singolare: "1 fatto"', () => {
+    const { frase } = monta({ piano, sedute: [seduta('d1', '2026-12-01')] });
+    expect(frase).toBe('1 fatto su 5 · oggi Petto');
+  });
+
+  it('un giorno di riposo lo dice', () => {
+    expect(monta({ piano, oggi: '2026-12-23' }).frase).toBe('0 fatti su 5 · oggi riposo');
+  });
+
+  it('se oggi ci si e\' gia\' allenati non lo ripete', () => {
+    expect(monta({ piano, sedute: [seduta('d1', '2026-12-21')] }).frase).toBe('1 fatto su 5');
+  });
+
+  it('il mese e\' quello di oggi', () => {
+    const { titolo, punti } = monta({ piano: { '2027-01-05': 'd1' }, oggi: '2027-01-04' });
+    expect(titolo).toBe('Gennaio');
+    // Gennaio 2027 comincia di venerdi': quattro caselle vuote, e il 5 e' la nona.
+    expect(punti()[8]).toBe('in-programma');
+  });
+
+  it('il punto e\' un disegno: lo screen reader legge la riga, che dice tutto', () => {
+    const { riga } = monta({ piano });
+    expect(riga.querySelector('.cal-punti')!.getAttribute('aria-hidden')).toBe('true');
+    expect(riga.getAttribute('aria-label')).toBe('Dicembre: 0 fatti su 5 · oggi Petto. Apri il calendario');
+  });
+
+  it('toccare la riga apre il foglio del calendario', () => {
+    const { fixture, riga } = monta();
+    expect(fixture.componentInstance.foglioAperto()).toBe(false);
+    riga.click();
+    expect(fixture.componentInstance.foglioAperto()).toBe(true);
+  });
+
+  describe('le settimane di fila', () => {
+    const completa = [seduta('d1', '2026-12-07'), seduta('d2', '2026-12-09'), seduta('d1', '2026-11-30'), seduta('d2', '2026-12-02')];
+
+    it('senza un mese pianificato restano, come prima', () => {
+      const { root } = monta({ sedute: completa });
+      expect(root.querySelector('ion-item.costanza')).not.toBeNull();
+    });
+
+    it('con il mese pianificato i puntini le raccontano gia\': la riga non c\'e\' piu\'', () => {
+      const { root } = monta({ piano, sedute: completa });
+      expect(root.querySelector('ion-item.costanza')).toBeNull();
+    });
+
+    it('pianificare un altro mese non le toglie', () => {
+      const { root } = monta({ piano: { '2027-01-05': 'd1' }, sedute: completa });
+      expect(root.querySelector('ion-item.costanza')).not.toBeNull();
+    });
   });
 });

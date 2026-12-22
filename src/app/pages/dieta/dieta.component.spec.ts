@@ -11,7 +11,9 @@ import { NavController } from '@ionic/angular';
 import { AppStateService } from '../../services/app-state.service';
 import { todayLocalISO } from '../../core/utils/date.util';
 import { GiornoService } from '../../core/giorno.service';
-import { CicloDieta } from '../../core/utils/dieta-ciclo.util';
+import { CicloDieta, ScelteOnOff } from '../../core/utils/dieta-ciclo.util';
+import { CalendarioService } from '../../services/calendario.service';
+import { WeeklyProgressService } from '../../services/weekly-progress.service';
 
 /**
  * La radice della Dieta e' un elenco di piani. Prima ogni card diceva solo
@@ -33,7 +35,9 @@ describe('DietaComponent — le card dei piani', () => {
       imports: [DietaComponent],
       providers: [
         ...providerPagina(),
-        { provide: DietDataService, useValue: { diet, ciclo: signal(ciclo) } },
+        { provide: DietDataService, useValue: { diet, ciclo: signal(ciclo), scelte: signal({}) } },
+        { provide: CalendarioService, useValue: { piano: signal({}), caricato: signal(true), carica: vi.fn(async () => undefined) } },
+        { provide: WeeklyProgressService, useValue: { sedute: () => [], refresh: vi.fn(async () => undefined) } },
         { provide: AppStateService, useValue: { load: stato === 'errore' ? vi.fn().mockRejectedValue(new Error('offline')) : vi.fn(async () => stato) } }
       ]
     });
@@ -208,7 +212,9 @@ describe('DietaComponent — senza piani', () => {
           { path: 'scheda/protocolli/aggiorna-pdf/:protocolId', component: Vuota },
           { path: 'scheda/protocolli/builder/:protocolId', component: Vuota }
         ]),
-        { provide: DietDataService, useValue: { diet: [], ciclo: signal({ tipo: 'onoff', inizio: null }) } },
+        { provide: DietDataService, useValue: { diet: [], ciclo: signal({ tipo: 'onoff', inizio: null }), scelte: signal({}) } },
+        { provide: CalendarioService, useValue: { piano: signal({}), caricato: signal(true), carica: vi.fn(async () => undefined) } },
+        { provide: WeeklyProgressService, useValue: { sedute: () => [], refresh: vi.fn(async () => undefined) } },
         { provide: WorkoutDataService, useValue: { protocolId } },
         { provide: AppStateService, useValue: { load: vi.fn(async () => ({ mealsCompletion: null })) } },
         { provide: ProtocolService, useValue: protocolSvc }
@@ -262,5 +268,134 @@ describe('DietaComponent — senza piani', () => {
     mano.click();
     await vi.waitFor(() => expect(router.url).toBe('/scheda/protocolli/builder/p7'));
     fixture.destroy();
+  });
+});
+
+/**
+ * Nell'ON/OFF i piani sono alternative. Col calendario l'app sa se oggi ci si
+ * allena: indica il piano dell'allenamento o quello del riposo, come la ciclica
+ * indica il piano di oggi. Se il mese non e' pianificato non indica niente.
+ */
+describe('DietaComponent — quale piano seguire oggi, nell\'ON/OFF', () => {
+  const pasto = (id: string) => ({
+    id, name: id, combinations: [{ id: id + 'c', label: 'Base', carb: { name: 'Riso', qty: '80 g' }, protein: null, fat: null }],
+    alternatives: { carb: [], protein: [], fat: [] }, supplements: []
+  });
+  const piani = [
+    { id: 'on', name: 'Giorno ON', meals: [pasto('m1')] },
+    { id: 'off', name: 'Giorno OFF', meals: [pasto('m2')] },
+    { id: 'rif', name: 'Rifeed', meals: [pasto('m3')] }
+  ];
+  const giorni = [{ id: 'd1', label: 'Petto' }, { id: 'd2', label: 'Schiena' }];
+  const piano = { '2026-12-21': 'd1', '2026-12-22': 'd2', '2026-12-28': 'd1' };
+
+  afterEach(() => vi.useRealTimers());
+
+  async function monta(opzioni: {
+    oggi?: string; piano?: Record<string, string>; fatti?: string[]; scelte?: ScelteOnOff; ciclo?: CicloDieta; diet?: any[];
+  } = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date((opzioni.oggi ?? '2026-12-21') + 'T10:00:00'));
+    TestBed.configureTestingModule({
+      imports: [DietaComponent],
+      providers: [
+        ...providerPagina(),
+        { provide: DietDataService, useValue: { diet: opzioni.diet ?? piani, ciclo: signal(opzioni.ciclo ?? { tipo: 'onoff', inizio: null }), scelte: signal(opzioni.scelte ?? {}) } },
+        { provide: WorkoutDataService, useValue: { days: giorni, protocolId: 'p1' } },
+        { provide: AppStateService, useValue: { load: vi.fn(async () => ({ mealsCompletion: null })) } },
+        { provide: CalendarioService, useValue: { piano: signal(opzioni.piano ?? piano), caricato: signal(true), carica: vi.fn(async () => undefined) } },
+        { provide: WeeklyProgressService, useValue: { sedute: () => (opzioni.fatti ?? []).map(date => ({ dayId: 'd1', date })), refresh: vi.fn(async () => undefined) } }
+      ]
+    });
+    const fixture = TestBed.createComponent(DietaComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const righe = () => Array.from(root.querySelectorAll<HTMLElement>('ion-item.diet-card'));
+    const badge = () => righe().map(r => r.querySelector('ion-badge.stato')?.textContent?.trim() ?? '');
+    const pieni = () => righe().map(r => r.querySelector('ion-avatar')!.classList.contains('icona'));
+    const nota = () => root.querySelector('.consiglio-nota')?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    const pulsante = () => root.querySelector<HTMLElement>('ion-button.apri-calendario');
+    return { fixture, root, badge, pieni, nota, pulsante };
+  }
+
+  it('oggi ci si allena: il piano dell\'allenamento ha "Oggi" e il segno pieno, gli altri si spengono', async () => {
+    const { badge, pieni } = await monta();
+    expect(badge()).toEqual(['Oggi', '', '']);
+    expect(pieni()).toEqual([true, false, false]);
+  });
+
+  it('lo dice a parole, con l\'allenamento di oggi e quello di domani', async () => {
+    const { nota } = await monta();
+    expect(nota()).toBe('Oggi ti alleni (Petto): segui Giorno ON.Domani ti alleni (Schiena): Giorno ON.');
+  });
+
+  it('oggi e\' riposo: tocca il piano del riposo, e domani', async () => {
+    const { badge, pieni, nota } = await monta({ oggi: '2026-12-23' });
+    expect(badge()).toEqual(['', 'Oggi', '']);
+    expect(pieni()).toEqual([false, true, false]);
+    expect(nota()).toBe('Oggi è riposo: segui Giorno OFF.Domani è riposo: Giorno OFF.');
+  });
+
+  it('il giorno prima di un allenamento lo annuncia', async () => {
+    const { nota } = await monta({ oggi: '2026-12-27' });
+    expect(nota()).toBe('Oggi è riposo: segui Giorno OFF.Domani ti alleni (Petto): Giorno ON.');
+  });
+
+  it('se oggi ci si e\' allenati senza programma, vale come allenamento', async () => {
+    const { badge, nota } = await monta({ oggi: '2026-12-23', fatti: ['2026-12-23'] });
+    expect(badge()).toEqual(['Oggi', '', '']);
+    expect(nota()).toContain('Oggi ti sei allenato: segui Giorno ON.');
+  });
+
+  it('i piani scelti nel protocollo valgono piu\' dei nomi', async () => {
+    const { badge } = await monta({ scelte: { allenamento: 'rif', riposo: 'on' } });
+    expect(badge()).toEqual(['', '', 'Oggi']);
+  });
+
+  it('con "nessuno" per quel tipo di giorno la Dieta non consiglia niente', async () => {
+    const { badge, nota, pulsante } = await monta({ oggi: '2026-12-23', scelte: { riposo: null } });
+    expect(badge()).toEqual(['', '', '']);
+    expect(nota()).toBeNull();
+    expect(pulsante()).toBeNull();
+  });
+
+  it('senza calendario per il mese non consiglia niente, e invita a pianificare', async () => {
+    const { badge, pieni, nota, pulsante } = await monta({ piano: {} });
+    expect(badge()).toEqual(['', '', '']);
+    expect(pieni()).toEqual([true, true, true]);
+    expect(nota()).toBe('Scegli nel calendario i giorni in cui ti alleni: qui vedrai quale piano seguire ogni giorno.');
+    expect(pulsante()!.textContent!.trim()).toBe('Apri il calendario');
+  });
+
+  it('se i nomi non dicono quale e\' ON e quale OFF e non si e\' scelto, non c\'e\' nemmeno l\'invito', async () => {
+    const { nota, pulsante } = await monta({ piano: {}, diet: [{ id: 'a', name: 'Piano 1', meals: [pasto('m1')] }, { id: 'b', name: 'Piano 2', meals: [pasto('m2')] }] });
+    expect(nota()).toBeNull();
+    expect(pulsante()).toBeNull();
+  });
+
+  it('domani in un mese non pianificato: niente riga su domani', async () => {
+    const { nota } = await monta({ oggi: '2026-12-31', piano: { '2026-12-31': 'd1' } });
+    expect(nota()).toBe('Oggi ti alleni (Petto): segui Giorno ON.');
+  });
+
+  it('un allenamento che la scheda non ha piu\' si dice "allenamento"', async () => {
+    const { nota } = await monta({ piano: { '2026-12-21': 'day9' } });
+    expect(nota()).toContain('Oggi ti alleni (allenamento): segui Giorno ON.');
+  });
+
+  it('con la dieta ciclica il calendario non conta: il piano va in fila', async () => {
+    const { badge, nota, pulsante } = await monta({ ciclo: { tipo: 'ciclica', inizio: '2026-12-20' }, scelte: { allenamento: 'rif' } });
+    expect(badge()).toEqual(['', 'Oggi', '']);
+    expect(nota()).toBeNull();
+    expect(pulsante()).toBeNull();
+  });
+
+  it('"Apri il calendario" apre il foglio', async () => {
+    const { fixture, pulsante } = await monta();
+    expect(fixture.componentInstance.foglioAperto()).toBe(false);
+    pulsante()!.click();
+    expect(fixture.componentInstance.foglioAperto()).toBe(true);
   });
 });

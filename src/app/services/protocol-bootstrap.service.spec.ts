@@ -43,6 +43,25 @@ describe('ProtocolBootstrapService — il tipo di dieta', () => {
     await servizio.reload();
     expect(dieta.diet).toEqual([]);
     expect(dieta.ciclo()).toEqual({ tipo: 'onoff', inizio: null });
+    expect(dieta.scelte()).toEqual({});
+  });
+
+  it('i piani scelti per l\'allenamento e per il riposo arrivano alla Dieta', async () => {
+    const { servizio, dieta } = monta(protocollo({
+      diet: [{ id: 'a', name: 'A', meals: [] }, { id: 'b', name: 'B', meals: [] }],
+      dietTrainingPlanId: 'b', dietRestPlanId: null
+    }));
+    await servizio.reload();
+    expect(dieta.scelte()).toEqual({ allenamento: 'b', riposo: null });
+    expect(dieta.pianoPer('allenamento')?.id).toBe('b');
+    expect(dieta.pianoPer('riposo')).toBeNull();
+  });
+
+  it('un protocollo che non le ha scelte lascia leggere i nomi', async () => {
+    const { servizio, dieta } = monta(protocollo({ diet: [{ id: 'a', name: 'Giorno ON', meals: [] }, { id: 'b', name: 'Giorno OFF', meals: [] }] }));
+    await servizio.reload();
+    expect(dieta.pianoPer('allenamento')?.id).toBe('a');
+    expect(dieta.pianoPer('riposo')?.id).toBe('b');
   });
 });
 

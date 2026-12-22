@@ -986,3 +986,58 @@ describe('styles.css — la scala dei pesi', () => {
     expect(css).toContain('ion-list.carico-lettura,ion-list.rip-pesi{');
   });
 });
+
+/**
+ * Il calendario degli allenamenti: la riga del mese nella Scheda (un puntino per
+ * giorno) e il foglio dove si fissano i giorni. Lo stato di un giorno non e' mai
+ * dato dal colore soltanto: c'e' un segno (pieno, anello, tratteggio, alone) e
+ * un testo per chi non lo vede.
+ */
+describe('styles.css — il calendario degli allenamenti', () => {
+  let css = '';
+  beforeAll(async () => {
+    const nome = 'node:fs';
+    const fs = await import(/* @vite-ignore */ nome);
+    css = fs.readFileSync('src/styles.css', 'utf8');
+  });
+  const regola = (sel: string) => css.match(new RegExp('(?:^|\\n)' + sel.replace(/[.()[\]>+:"=-]/g, '\\$&') + '\\{[^}]*\\}'))?.[0] ?? '';
+
+  it('ogni stato ha il suo punto nella riga del mese: pieno, alone, anello, tratteggio, punto minuscolo', () => {
+    expect(regola('.cal-punto[data-stato="fatto"]')).toContain('background:var(--accent)');
+    expect(regola('.cal-punto[data-stato="oggi"]')).toContain('box-shadow:0 0 0 2px var(--surface-card),0 0 0 3.5px var(--accent)');
+    expect(regola('.cal-punto[data-stato="in-programma"]')).toContain('border:1.5px solid var(--accent)');
+    expect(regola('.cal-punto[data-stato="saltato"]')).toContain('border:1.5px dashed var(--ink-subdued)');
+    expect(regola('.cal-punto[data-stato="riposo"]')).toContain('width:4px;height:4px');
+    expect(regola('.cal-punto[data-stato="vuoto"]')).toContain('visibility:hidden');
+  });
+
+  it('i punti dei giorni di allenamento sono larghi 12 px, e la griglia ne tiene sette per riga', () => {
+    expect(regola('.cal-punto')).toContain('width:12px;height:12px');
+    expect(css).toContain('.cal-punti{display:grid;grid-template-columns:repeat(7,12px);');
+  });
+
+  it('un giorno saltato e\' grigio, non rosso: e\' com\'e\' andata, non un errore', () => {
+    expect(regola('.cal-giorno[data-stato="saltato"] .cal-cerchio')).toContain('var(--ink-subdued)');
+    expect(css).not.toMatch(/\.cal-[a-z-]*(\[[^\]]*\])?[^{]*\{[^}]*state-danger/);
+  });
+
+  it('i tasti del foglio sono almeno 44 px: giorno, colonna, pennello, mese, annulla, fine', () => {
+    for (const sel of ['.cal-giorno', '.cal-colonna', '.cal-scelta', '.cal-annulla', '.cal-fine', '.cal-freccia']) {
+      expect(regola(sel), sel).toMatch(/height:(4[4-9]|[5-9]\d)px/);
+    }
+  });
+
+  it('il giorno appena cambiato ha l\'alone, e il passato si distingue dal futuro che si puo\' toccare', () => {
+    expect(regola('.cal-giorno.appena .cal-cerchio')).toContain('0 0 0 4px var(--accent)');
+    expect(regola('.cal-giorno[data-stato="riposo"].modificabile .cal-cerchio')).toContain('background:var(--surface-raise)');
+  });
+
+  it('con "riduci movimento" niente transizioni e niente rimpicciolimento sotto il dito', () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{\.cal-cerchio,\.cal-scelta\{transition:none;\}/);
+  });
+
+  it('la Dieta: la nota del piano consigliato ha il piano in grassetto e il tasto del calendario e\' alto 44', () => {
+    expect(regola('.consiglio-nota strong')).toContain('font-weight:600');
+    expect(regola('.apri-calendario')).toContain('height:44px');
+  });
+});

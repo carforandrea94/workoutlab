@@ -52,7 +52,7 @@
            badge, come il giorno che tocca nella Scheda. -->
       <ion-list [inset]="true" class="piani">
         <ion-item class="diet-card" *ngFor="let card of cards; let i = index" [button]="true" [detail]="true" (click)="openCard(card)">
-          <ion-avatar slot="start" class="riga-segno" [class.icona]="!ciclica" [class.giorno-num]="ciclica" [class.prossimo]="diOggi(i)">
+          <ion-avatar slot="start" class="riga-segno" [class.icona]="!ciclica && (!consiglio() || consigliato(card))" [class.giorno-num]="ciclica" [class.prossimo]="diOggi(i)">
             <app-icona *ngIf="!ciclica" name="restaurant" [size]="20" [piena]="true"></app-icona>
             <ng-container *ngIf="ciclica">{{ i + 1 }}</ng-container>
           </ion-avatar>
@@ -60,10 +60,16 @@
             <h2>{{ card.plan.name }}</h2>
             <p class="meta">{{ pasti(card) }} · {{ card.itemCount }} alimenti</p>
           </ion-label>
-          <ion-badge slot="end" class="stato" *ngIf="diOggi(i)">Oggi</ion-badge>
+          <ion-badge slot="end" class="stato" *ngIf="diOggi(i) || consigliato(card)">Oggi</ion-badge>
         </ion-item>
       </ion-list>
       <p class="nota-sotto ciclo-nota" *ngIf="notaCiclo() as nota">{{ nota }}</p>
+      <!-- ON/OFF: il calendario dice se oggi ci si allena, e quindi quale piano seguire. -->
+      <p class="nota-sotto consiglio-nota" *ngIf="consiglio() as c">{{ c.oggiA }}<strong>{{ c.piano }}</strong>{{ c.oggiB }}<ng-container *ngIf="c.domani"><br>{{ c.domani }}</ng-container></p>
+      <p class="nota-sotto consiglio-nota" *ngIf="invitoCalendario">Scegli nel calendario i giorni in cui ti alleni: qui vedrai quale piano seguire ogni giorno.</p>
+      <ion-button *ngIf="consiglio() || invitoCalendario" fill="clear" class="apri-calendario" (click)="foglioAperto.set(true)">Apri il calendario</ion-button>
     </ng-container>
   </div>
 </ion-content>
+
+<app-foglio-calendario [aperto]="foglioAperto()" (chiudi)="foglioAperto.set(false)"></app-foglio-calendario>

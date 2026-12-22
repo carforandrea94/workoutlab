@@ -2239,3 +2239,62 @@ ion-button.googlebtn .googlelogo{flex-shrink:0;display:block;margin-right:10px;}
 .foglio-campo ion-input .unita{margin-inline-start:6px;color:var(--label-2);font-size:var(--text-md);font-weight:500;}
 .foglio-errore{margin:10px 0 0;text-align:left;}
 .foglio-campo + .confirmbtns,.foglio-errore + .confirmbtns{margin-top:18px;}
+
+/* ===== CALENDARIO DEGLI ALLENAMENTI =====
+   La riga del mese nella Scheda (un puntino per giorno) e il foglio dove si
+   fissano e si cambiano i giorni (app-foglio-calendario). Gli stati sono gli
+   stessi dappertutto: fatto (pieno), oggi (alone), in programma (anello),
+   saltato (anello tratteggiato, grigio: non e' un errore), riposo (niente, o un
+   punto minuscolo nella riga). Lo stato lo dice anche il testo (aria-label e
+   tag "G2"): il colore da solo non basta. */
+.liste-ios ion-item.calendario-riga .cal-punti{display:grid;grid-template-columns:repeat(7,12px);gap:5px;flex:none;margin:12px 0;margin-inline-start:12px;}
+.cal-punto{width:12px;height:12px;box-sizing:border-box;border-radius:50%;}
+.cal-punto[data-stato="vuoto"]{visibility:hidden;}
+.cal-punto[data-stato="riposo"]{width:4px;height:4px;margin:4px;background:var(--restbar-off);}
+.cal-punto[data-stato="fatto"]{background:var(--accent);}
+.cal-punto[data-stato="oggi"]{border:1.5px solid var(--accent);box-shadow:0 0 0 2px var(--surface-card),0 0 0 3.5px var(--accent);}
+.cal-punto[data-stato="in-programma"]{border:1.5px solid var(--accent);}
+.cal-punto[data-stato="saltato"]{border:1.5px dashed var(--ink-subdued);}
+
+.foglio-calendario .bottomsheet{padding-top:14px;}
+.cal-testata{display:flex;align-items:center;justify-content:space-between;min-height:44px;}
+.cal-mese{display:flex;align-items:center;}
+.cal-titolo{margin:0 2px;font-size:var(--text-xl);font-weight:700;letter-spacing:-.01em;color:var(--label);}
+.cal-freccia{width:40px;height:44px;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center;color:var(--accent);}
+.cal-freccia svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+.cal-fine{min-width:44px;height:44px;border:0;background:none;padding:0;color:var(--accent);font:inherit;font-size:var(--text-lg);font-weight:600;}
+.cal-colonne{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
+.cal-colonna{height:44px;border:0;background:none;padding:0;color:var(--accent);font:inherit;font-size:var(--text-2xs);font-weight:600;text-align:center;}
+.cal-griglia{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:2px;}
+.cal-vuoto{height:46px;}
+.cal-giorno{height:46px;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--label);font:inherit;}
+.cal-giorno:focus-visible,.cal-colonna:focus-visible,.cal-scelta:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:var(--r-md);}
+.cal-cerchio{width:30px;height:30px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid transparent;color:var(--label-2);font-size:var(--text-md);font-weight:500;font-variant-numeric:tabular-nums;transition:transform .12s ease-out,box-shadow .15s ease;}
+.cal-giorno[data-stato="riposo"] .cal-cerchio{color:var(--label-3);}
+.cal-giorno[data-stato="riposo"].modificabile .cal-cerchio{background:var(--surface-raise);color:var(--label);}
+.cal-giorno[data-stato="in-programma"] .cal-cerchio{border-color:var(--accent);color:var(--label);font-weight:600;}
+.cal-giorno[data-stato="oggi"] .cal-cerchio{border:2px solid var(--accent);background:var(--accent-dim);color:var(--label);font-weight:800;}
+.cal-giorno[data-stato="fatto"] .cal-cerchio{border-color:var(--accent);background:var(--accent);color:var(--accent-contrast);font-weight:700;}
+.cal-giorno[data-stato="saltato"] .cal-cerchio{border-style:dashed;border-color:var(--ink-subdued);color:var(--label-3);}
+.cal-giorno.appena .cal-cerchio{box-shadow:0 0 0 2px var(--surface-card),0 0 0 4px var(--accent);}
+.cal-giorno.modificabile:active .cal-cerchio{transform:scale(var(--press-scale-small));}
+.cal-tag{height:12px;font-size:var(--text-2xs);line-height:12px;font-weight:600;color:var(--label-3);}
+.cal-giorno[data-stato="oggi"] .cal-tag{color:var(--label);}
+.cal-ultima{display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:0 4px;font-size:var(--text-xs);color:var(--label-2);}
+.cal-ultima-testo{min-width:0;}
+.cal-annulla{height:44px;margin:-6px 0;border:0;background:none;padding:0 4px;color:var(--accent);font:inherit;font-size:var(--text-sm);font-weight:600;flex:none;}
+.cal-pennello{margin-top:8px;padding:12px;border-radius:var(--r-lg);background:var(--surface-raise);border:1px solid var(--border-line);}
+.cal-pennello-testa{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:20px;}
+.cal-pennello-nome{font-size:var(--text-sm);font-weight:600;color:var(--label);}
+.cal-pennello-valore{min-width:0;font-size:var(--text-sm);color:var(--label-2);}
+.cal-scelte{display:flex;gap:6px;margin-top:8px;overflow-x:auto;}
+.cal-scelta{flex:1 0 56px;height:44px;border:0;border-radius:var(--r-md);background:var(--surface-raise-2);color:var(--label-2);font:inherit;font-size:var(--text-md);font-weight:600;transition:transform .12s ease-out,background-color .15s ease,color .15s ease;}
+.cal-scelta[aria-checked="true"]{background:var(--accent);color:var(--accent-contrast);font-weight:700;}
+.cal-scelta:active{transform:scale(var(--press-scale-small));}
+.cal-aiuto{margin:8px 0 0;font-size:var(--text-xs);line-height:1.35;color:var(--label-2);}
+@media (prefers-reduced-motion: reduce){.cal-cerchio,.cal-scelta{transition:none;}.cal-giorno.modificabile:active .cal-cerchio,.cal-scelta:active{transform:none;}}
+
+/* La Dieta ON/OFF: il piano che il calendario consiglia oggi, col perche', e la via per cambiare gli allenamenti. */
+.consiglio-nota{margin-bottom:0;}
+.consiglio-nota strong{font-weight:600;color:var(--label);}
+.apri-calendario{--color:var(--accent);--padding-start:4px;--padding-end:4px;margin:0 0 0 4px;height:44px;font-weight:600;text-transform:none;}

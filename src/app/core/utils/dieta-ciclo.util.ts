@@ -47,3 +47,40 @@ export function posizioneNelCiclo(ciclo: CicloDieta, quanti: number, oggi: strin
   const indice = giorni % quanti;
   return { stato: 'oggi', indice, domani: (indice + 1) % quanti };
 }
+
+/**
+ * Nella dieta ON/OFF, quale piano si segue nei giorni di allenamento e quale in
+ * quelli di riposo. I piani hanno un nome libero ("Giorno ON", "Rifeed",
+ * "Vacanza"...), quindi quali sono i due lo dice l'utente nel builder. Chi non
+ * l'ha detto (tutti i protocolli di prima) ha comunque la risposta, se i nomi
+ * parlano: "ON" per l'allenamento, "OFF" per il riposo. Gli altri piani non si
+ * consigliano mai: li sceglie chi mangia.
+ */
+export interface ScelteOnOff {
+  /** Il piano dei giorni di allenamento. undefined = non scelto (si legge dal nome), null = scelto "nessuno". */
+  allenamento?: string | null;
+  /** Il piano dei giorni di riposo, come sopra. */
+  riposo?: string | null;
+}
+
+export interface PianiOnOff {
+  allenamento: string | null;
+  riposo: string | null;
+}
+
+/** Cosa scrive il nome di un piano: ON (o OFF) come parola intera, in qualunque maiuscola. */
+function dalNome(piani: readonly { id: string; name: string }[], parola: RegExp): string | null {
+  return piani.find(p => parola.test(p.name ?? ''))?.id ?? null;
+}
+
+export function pianiOnOff(piani: readonly { id: string; name: string }[], scelte?: ScelteOnOff | null): PianiOnOff {
+  const esiste = (id: unknown): id is string => typeof id === 'string' && piani.some(p => p.id === id);
+  const risolvi = (scelto: string | null | undefined, parola: RegExp): string | null => {
+    if (scelto === null) return null;
+    return esiste(scelto) ? scelto : dalNome(piani, parola);
+  };
+  const allenamento = risolvi(scelte?.allenamento, /\bon\b/i);
+  const riposo = risolvi(scelte?.riposo, /\boff\b/i);
+  // Lo stesso piano non puo' valere per tutti e due: vince l'allenamento.
+  return { allenamento, riposo: riposo !== null && riposo === allenamento ? null : riposo };
+}

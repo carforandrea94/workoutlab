@@ -508,6 +508,29 @@
               Ogni giorno il piano dopo, nell'ordine qui sotto, e dopo l'ultimo si riparte dal primo. Si va avanti col calendario, anche nei giorni senza pasti segnati.
             </p>
 
+            <!-- ON/OFF: quale piano vale quando ci si allena e quale quando si riposa. Il
+                 calendario degli allenamenti dice che giorno e' oggi, e la Dieta indica il piano. -->
+            <ng-container *ngIf="tipoDieta === 'onoff' && protocol.diet.length > 0">
+              <ion-list-header class="sezione"><ion-label>Quale piano seguire</ion-label></ion-list-header>
+              <ion-list [inset]="true" class="campi piano-giorni">
+                <ion-item>
+                  <ion-select class="piano-allenamento" label="Giorni di allenamento" interface="popover"
+                    [value]="pianoDi('allenamento')" (ionChange)="scegliPiano('allenamento', $event)">
+                    <ion-select-option value="">Nessuno</ion-select-option>
+                    <ion-select-option *ngFor="let p of protocol.diet" [value]="p.id">{{ p.name || 'Piano senza nome' }}</ion-select-option>
+                  </ion-select>
+                </ion-item>
+                <ion-item lines="none">
+                  <ion-select class="piano-riposo" label="Giorni di riposo" interface="popover"
+                    [value]="pianoDi('riposo')" (ionChange)="scegliPiano('riposo', $event)">
+                    <ion-select-option value="">Nessuno</ion-select-option>
+                    <ion-select-option *ngFor="let p of protocol.diet" [value]="p.id">{{ p.name || 'Piano senza nome' }}</ion-select-option>
+                  </ion-select>
+                </ion-item>
+              </ion-list>
+              <p class="nota-sotto piano-giorni-nota">Il calendario degli allenamenti dice se oggi ti alleni, e la Dieta ti indica il piano. Gli altri piani li scegli tu.</p>
+            </ng-container>
+
             <ion-list-header class="sezione"><ion-label>Piani alimentari</ion-label></ion-list-header>
 
             <div *ngIf="protocol.diet.length === 0" class="history-empty">

@@ -7,7 +7,11 @@ import { InvitoPrimoAvvioComponent } from '../../components/invito-primo-avvio/i
 import { AppStateService } from '../../services/app-state.service';
 import { GiornoService } from '../../core/giorno.service';
 import { DietPlan } from '../../models/diet.model';
-import { PosizioneCiclo, posizioneNelCiclo } from '../../core/utils/dieta-ciclo.util';
+import { PosizioneCiclo, pianiOnOff, posizioneNelCiclo } from '../../core/utils/dieta-ciclo.util';
+import { domaniDi, pianificato, meseDi, tipoDelGiorno } from '../../core/utils/calendario.util';
+import { CalendarioService } from '../../services/calendario.service';
+import { WeeklyProgressService } from '../../services/weekly-progress.service';
+import { FoglioCalendarioComponent } from '../../components/foglio-calendario/foglio-calendario.component';
 import { dataEstesa } from '../../core/utils/date.util';
 import { IONIC_PAGE, IONIC_LINKS } from '../../core/ionic-page';
 import { IONIC_LIST } from '../../core/ionic-list';
@@ -19,16 +23,31 @@ interface DietPlanCard {
   itemCount: number;
 }
 
+/** Nell'ON/OFF, quale piano seguire oggi e perche': lo dice il calendario degli allenamenti. */
+export interface ConsiglioDieta {
+  pianoId: string;
+  /** La frase si legge in tre pezzi: il nome del piano va in grassetto. */
+  oggiA: string;
+  piano: string;
+  oggiB: string;
+  /** "Domani e' riposo: Giorno OFF.", o null se non si sa. */
+  domani: string | null;
+}
+
 @Component({
   selector: 'app-dieta',
   standalone: true,
-  imports: [IonButton, IonAvatar, IonBadge, IonLabel, IonListHeader, ...IONIC_LIST, ...IONIC_PAGE, ...IONIC_LINKS, CommonModule, IconaComponent, InvitoPrimoAvvioComponent],
+  imports: [IonButton, IonAvatar, IonBadge, IonLabel, IonListHeader, ...IONIC_LIST, ...IONIC_PAGE, ...IONIC_LINKS, CommonModule, IconaComponent, InvitoPrimoAvvioComponent, FoglioCalendarioComponent],
   templateUrl: './dieta.component.html'
 })
 export class DietaComponent implements OnInit {
   cards: DietPlanCard[] = [];
 
   private readonly giorno = inject(GiornoService);
+  private readonly calendario = inject(CalendarioService);
+  private readonly weekly = inject(WeeklyProgressService);
+  /** Il foglio del calendario e' aperto. */
+  readonly foglioAperto = signal(false);
   /**
    * I pasti segnati del giorno salvato, col suo giorno. E' un signal perche'
    * arriva da una lettura asincrona: un campo semplice cambiato dopo un await non
@@ -54,12 +73,16 @@ export class DietaComponent implements OnInit {
   ngOnInit(): void {
     this.buildCards();
     void this.caricaFatti();
+    void this.calendario.carica();
+    void this.weekly.refresh();
   }
 
   /** Pagina viva nella pila: il protocollo attivo puo' essere cambiato dai Protocolli, e dal dettaglio si possono aver segnato dei pasti. */
   ionViewWillEnter(): void {
     this.buildCards();
     void this.caricaFatti();
+    // Le sedute dicono se oggi ci si e' allenati, anche fuori programma.
+    void this.weekly.refresh();
   }
 
   private async caricaFatti(): Promise<void> {
@@ -115,6 +138,63 @@ export class DietaComponent implements OnInit {
   /** "ciclo di 3 giorni", accanto all'intestazione. */
   get durataCiclo(): string {
     return `ciclo di ${this.cards.length} ${this.cards.length === 1 ? 'giorno' : 'giorni'}`;
+  }
+
+  // --- La dieta ON/OFF e il calendario degli allenamenti ---
+  //
+  // Nell'ON/OFF i piani sono alternative e il giorno lo sceglie chi mangia. Col
+  // calendario l'app sa se oggi ci si allena: indica il piano dell'allenamento o
+  // quello del riposo, come la ciclica indica il piano di oggi. Se il mese non e'
+  // pianificato non indica niente (non si sa), e invita a farlo.
+
+  /** Le date con una seduta salvata. */
+  private fatti(): Set<string> {
+    return new Set(this.weekly.sedute().map(s => s.date));
+  }
+
+  /** Il piano dell'allenamento e quello del riposo, scelti nel protocollo o letti dai nomi. */
+  private pianiGiorni() {
+    return pianiOnOff(this.cards.map(c => c.plan), this.dietData.scelte());
+  }
+
+  private nomeAllenamento(dayId: string | null): string {
+    return this.workoutData.days.find(d => d.id === dayId)?.label ?? 'allenamento';
+  }
+
+  /** Quale piano seguire oggi, e perche'. Null nella ciclica, senza calendario per il mese, o senza un piano per quel tipo di giorno. */
+  consiglio(): ConsiglioDieta | null {
+    if (this.ciclica || this.cards.length === 0) return null;
+    const piano = this.calendario.piano(), oggi = this.giorno.oggi(), fatti = this.fatti();
+    const t = tipoDelGiorno(piano, oggi, fatti);
+    if (!t) return null;
+    const piani = this.pianiGiorni();
+    const nome = (tipo: 'allenamento' | 'riposo') => this.cards.find(c => c.plan.id === piani[tipo])?.plan.name ?? null;
+    const pianoOggi = this.cards.find(c => c.plan.id === piani[t.tipo])?.plan;
+    if (!pianoOggi) return null;
+    const oggiA = t.motivo === 'in-programma' ? `Oggi ti alleni (${this.nomeAllenamento(t.dayId)}): segui `
+      : t.motivo === 'fuori-programma' ? 'Oggi ti sei allenato: segui '
+      : 'Oggi è riposo: segui ';
+    const d = tipoDelGiorno(piano, domaniDi(oggi), fatti);
+    const pianoDomani = d ? nome(d.tipo) : null;
+    const domani = d && pianoDomani
+      ? (d.tipo === 'allenamento' ? `Domani ti alleni (${this.nomeAllenamento(d.dayId)}): ${pianoDomani}.` : `Domani è riposo: ${pianoDomani}.`)
+      : null;
+    return { pianoId: pianoOggi.id, oggiA, piano: pianoOggi.name, oggiB: '.', domani };
+  }
+
+  /** Questo piano e' quello che il calendario consiglia oggi. */
+  consigliato(card: DietPlanCard): boolean {
+    return this.consiglio()?.pianoId === card.plan.id;
+  }
+
+  /**
+   * Con un piano per l'allenamento e uno per il riposo ma il mese senza
+   * allenamenti, la Dieta non sa cosa consigliare: lo dice, e porta al calendario.
+   */
+  get invitoCalendario(): boolean {
+    if (this.ciclica || this.cards.length === 0 || this.consiglio()) return false;
+    const p = this.pianiGiorni();
+    return !!p.allenamento && !!p.riposo && !pianificato(this.calendario.piano(), meseDi(this.giorno.oggi()));
   }
 
   /** La riga sotto i piani: cosa tocca domani, quando comincia il ciclo, o cosa manca. */

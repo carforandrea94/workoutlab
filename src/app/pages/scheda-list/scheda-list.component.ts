@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import { WorkoutDataService } from '../../services/workout-data.service';
@@ -13,13 +13,16 @@ import { IconaComponent } from '../../components/icona/icona.component';
 import { Costanza, ProgrammaCostanza, SETTIMANE_IN_VISTA, SETTIMANE_PROGRAMMA_IN_VISTA, costanza } from '../../core/utils/costanza.util';
 import { GiornoService } from '../../core/giorno.service';
 import { InvitoPrimoAvvioComponent } from '../../components/invito-primo-avvio/invito-primo-avvio.component';
+import { FoglioCalendarioComponent } from '../../components/foglio-calendario/foglio-calendario.component';
+import { CalendarioService } from '../../services/calendario.service';
+import { StatoGiorno, giorniDelMese, meseDi, nomeMese, pianificato, riepilogoDelMese } from '../../core/utils/calendario.util';
 
 @Component({
   selector: 'app-scheda-list',
   standalone: true,
   imports: [
     IonButton, IonAvatar, IonBadge, IonLabel, IonListHeader, IonNote, IonProgressBar,
-    ...IONIC_LIST, ...IONIC_PAGE, ...IONIC_LINKS, CommonModule, IconaComponent, InvitoPrimoAvvioComponent
+    ...IONIC_LIST, ...IONIC_PAGE, ...IONIC_LINKS, CommonModule, IconaComponent, InvitoPrimoAvvioComponent, FoglioCalendarioComponent
   ],
   templateUrl: './scheda-list.component.html'
 })
@@ -31,6 +34,10 @@ export class SchedaListComponent implements OnInit {
   private draftDayIds = signal<ReadonlySet<string>>(new Set());
   /** Il giorno di oggi: a mezzanotte cambia, e la pagina con lui (vedi GiornoService). */
   private readonly giorno = inject(GiornoService);
+  private readonly calendario = inject(CalendarioService);
+
+  /** Il foglio del calendario e' aperto. */
+  readonly foglioAperto = signal(false);
 
   constructor(
     public workoutData: WorkoutDataService,
@@ -51,6 +58,7 @@ export class SchedaListComponent implements OnInit {
 
   ngOnInit(): void {
     this.refresh();
+    void this.calendario.carica();
   }
 
   private refresh(): void {
@@ -119,6 +127,41 @@ export class SchedaListComponent implements OnInit {
     return this.draftDayIds().has(dayId);
   }
 
+  // ---- Il mese ----
+  //
+  // Sotto la settimana del programma, il mese di oggi: un puntino per giorno
+  // (fatto, in programma, saltato, riposo), e un tocco apre il calendario per
+  // fissare e cambiare i giorni. Quando il mese e' pianificato i puntini dicono
+  // gia' com'e' andata, e la riga delle settimane di fila non serve piu'.
+
+  /** Il mese di oggi, "2026-12": a mezzanotte dell'ultimo giorno passa da solo al successivo. */
+  readonly mese = computed(() => meseDi(this.giorno.oggi()));
+  readonly nomeMese = computed(() => nomeMese(this.mese()));
+
+  /** Le date con una seduta salvata. */
+  private readonly fatti = computed(() => new Set(this.weekly.sedute().map(s => s.date)));
+
+  /** Un punto per giorno, a righe di sette dal lunedi'; null dove la riga comincia prima del primo. */
+  readonly puntiMese = computed<({ stato: StatoGiorno } | null)[]>(() =>
+    giorniDelMese(this.mese(), this.giorno.oggi(), this.calendario.piano(), this.fatti()).map(g => g ? { stato: g.stato } : null));
+
+  /** "10 fatti su 18 · oggi Giorno 1", o l'invito a scegliere i giorni. */
+  readonly sottotitoloMese = computed(() => {
+    const piano = this.calendario.piano(), mese = this.mese(), oggi = this.giorno.oggi();
+    if (!pianificato(piano, mese)) return 'Scegli i giorni in cui ti alleni';
+    const r = riepilogoDelMese(piano, mese, this.fatti());
+    const parti = [`${r.fatti} ${r.fatti === 1 ? 'fatto' : 'fatti'} su ${r.programmati}`];
+    if (!this.fatti().has(oggi)) {
+      const dayId = piano[oggi];
+      parti.push(dayId ? `oggi ${this.days.find(d => d.id === dayId)?.label ?? 'allenamento'}` : 'oggi riposo');
+    }
+    return parti.join(' · ');
+  });
+
+  perPosto(i: number): number {
+    return i;
+  }
+
   // ---- Le settimane di fila ----
   //
   // Sotto la settimana del programma, la costanza: una casella per ogni
@@ -132,6 +175,8 @@ export class SchedaListComponent implements OnInit {
 
   /** Letta a ogni giro: le sedute arrivano dal servizio, e la settimana cambia da sola il lunedi'. */
   get costanza(): Costanza | null {
+    // Con il mese pianificato i puntini dicono gia' com'e' andata: la riga sarebbe un doppione.
+    if (pianificato(this.calendario.piano(), this.mese())) return null;
     const inizio = this.workoutData.DEFAULT_PROGRAM_START;
     const settimane = this.weekPlan.length;
     const programma: ProgrammaCostanza | undefined = /^\d{4}-\d{2}-\d{2}$/.test(inizio ?? '') && settimane > 0 ? { inizio, settimane } : undefined;

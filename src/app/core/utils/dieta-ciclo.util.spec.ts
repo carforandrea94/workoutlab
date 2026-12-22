@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizzaCiclo, posizioneNelCiclo } from './dieta-ciclo.util';
+import { normalizzaCiclo, pianiOnOff, posizioneNelCiclo } from './dieta-ciclo.util';
 
 /**
  * La dieta ciclica va col calendario: dal primo giorno, ogni giorno il piano
@@ -59,5 +59,47 @@ describe('il ciclo della dieta', () => {
       expect(posizioneNelCiclo(ciclica(null), 3, '2026-10-26')).toBeNull();
       expect(posizioneNelCiclo(ciclica('2026-10-20'), 3, 'oggi')).toBeNull();
     });
+  });
+});
+
+/**
+ * Nell'ON/OFF il calendario dice se oggi ci si allena, e il protocollo dice quale
+ * piano vale per i giorni di allenamento e quale per quelli di riposo.
+ */
+describe('i piani ON e OFF', () => {
+  const piani = [
+    { id: 'a', name: 'Giorno ON' }, { id: 'b', name: 'Giorno OFF' }, { id: 'c', name: 'Rifeed' }
+  ];
+
+  it('scelti dall\'utente, valgono quelli', () => {
+    expect(pianiOnOff(piani, { allenamento: 'c', riposo: 'a' })).toEqual({ allenamento: 'c', riposo: 'a' });
+  });
+
+  it('senza una scelta si leggono dal nome: ON per l\'allenamento, OFF per il riposo', () => {
+    expect(pianiOnOff(piani)).toEqual({ allenamento: 'a', riposo: 'b' });
+    expect(pianiOnOff(piani, {})).toEqual({ allenamento: 'a', riposo: 'b' });
+    expect(pianiOnOff(piani, null)).toEqual({ allenamento: 'a', riposo: 'b' });
+  });
+
+  it('il nome si legge in qualunque maiuscola e come parola intera: "Online" non e\' ON', () => {
+    expect(pianiOnOff([{ id: 'x', name: 'on' }, { id: 'y', name: 'Off day' }])).toEqual({ allenamento: 'x', riposo: 'y' });
+    expect(pianiOnOff([{ id: 'x', name: 'Online' }, { id: 'y', name: 'Offerta' }])).toEqual({ allenamento: null, riposo: null });
+  });
+
+  it('"nessuno" scelto resta nessuno, anche se il nome direbbe altro', () => {
+    expect(pianiOnOff(piani, { allenamento: null })).toEqual({ allenamento: null, riposo: 'b' });
+  });
+
+  it('un piano scelto e poi eliminato torna a leggersi dal nome', () => {
+    expect(pianiOnOff(piani, { allenamento: 'sparito', riposo: 'sparito' })).toEqual({ allenamento: 'a', riposo: 'b' });
+  });
+
+  it('se i nomi non dicono niente e non si e\' scelto, non c\'e\' un piano consigliato', () => {
+    expect(pianiOnOff([{ id: 'x', name: 'Piano 1' }, { id: 'y', name: 'Piano 2' }])).toEqual({ allenamento: null, riposo: null });
+    expect(pianiOnOff([])).toEqual({ allenamento: null, riposo: null });
+  });
+
+  it('lo stesso piano non vale per tutti e due: vince l\'allenamento', () => {
+    expect(pianiOnOff(piani, { allenamento: 'a', riposo: 'a' })).toEqual({ allenamento: 'a', riposo: null });
   });
 });
