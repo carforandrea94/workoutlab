@@ -23,8 +23,13 @@ describe('l\'intro dell\'avvio se ne va alla prima pagina', () => {
     adesso = 100;
   });
   afterEach(() => {
-    vi.useRealTimers();
+    // Prima lo stub, poi i timer veri. Al contrario, `unstubAllGlobals` rimette il
+    // requestAnimationFrame FINTO che i timer finti avevano gia' messo prima dello stub
+    // (e' quello che ha trovato quando e' stato sostituito), e lo lascia li' per sempre.
+    // I file di test dividono il worker (isolate: false): ogni foglio di Ionic aperto
+    // dopo, in un altro file, aspetterebbe un fotogramma che non arriva mai.
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   const avvia = () => chiudiIntroAllaPrimaPagina({ events: eventi } as any, doc, () => adesso);
